@@ -14,8 +14,10 @@
 | Token | 用途 |
 | --- | --- |
 | `--lane-0` | 集成分支车道，等于 `--primary` |
-| `--lane-1` … `--lane-6` | 其他分支车道，浅色、深色各一套，对画布 ≥ 3:1；「彩色」「字母」文件图标主题也用它们给文件类型着色 |
-| `--diff-*` | diff 增删底色，由 `--success` / `--destructive` 混入画布 |
+| `--lane-1` … `--lane-6` | 其他分支车道，浅色、深色各一套，对画布、选中行和悬停行 ≥ 3:1；「彩色」「字母」文件图标主题也用它们给文件类型着色 |
+| `--diff-*` | diff 增删底色，由 `--success` / `--destructive` 混入画布；上面的正文 ≥ 7:1 |
+
+车道色和 diff 底色的对比度由 `src/tests/design/retrace-contrast.test.ts` 检查（浅色、深色、增强对比度），kit 自己的规则在 `contrast.test.ts`。
 
 ## 例外
 
