@@ -5,7 +5,7 @@ import { api } from "@/lib/api"
 import { openLink, run, selectProject } from "@/lib/commands"
 import { PINNED, buildRows, dropTarget, groupGaps, moveGroup, moveProject, sections, type DropTarget, type GroupGap, type Row } from "@/lib/groups"
 import { prefs, ui, useStore } from "@/lib/store"
-import { ago, tildify } from "@/lib/format"
+import { ago, tildify } from "@/lib/display"
 import type { Group, Project } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { t, tp } from "@/lib/i18n"
@@ -89,21 +89,20 @@ export function ProjectsPanel() {
     prefs.set((s) => ({ collapsedGroups: fold ? [...new Set([...s.collapsedGroups, id])] : s.collapsedGroups.filter((g) => g !== id) }))
 
   // A rename picked in a menu starts once the menu has closed: until then the menu holds the focus
-  // and would take it back from the name field.
-  const afterMenu = useRef<(() => void) | null>(null)
+  // and would take it back from the name field. A dialog opens once the menu has given the focus
+  // back (to its button, or to what had it before a right-click), so closing the dialog returns there.
+  const afterMenu = useRef<{ start: () => void; dialog?: boolean } | null>(null)
   const menuClosed = (e: Event) => {
     const next = afterMenu.current
     if (!next) return
     afterMenu.current = null
-    e.preventDefault()
-    next()
+    if (!next.dialog) e.preventDefault()
+    next.start()
   }
 
-  /** Ask for the new group's name in a dialog; `members` move into it once it's created. */
-  function newGroup(members: string[] = [], fromMenu = false) {
-    const start = () => setNaming(members)
-    if (fromMenu) afterMenu.current = start
-    else start()
+  /** Ask for the new group's name in a dialog (from a menu); `members` move into it once it's created. */
+  function newGroup(members: string[] = []) {
+    afterMenu.current = { start: () => setNaming(members), dialog: true }
   }
 
   /** Throws to the dialog, which shows the reason and stays open. */
@@ -271,7 +270,7 @@ export function ProjectsPanel() {
               {t("Add project")}
               <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!projects.data} onSelect={() => newGroup([], true)}>
+            <DropdownMenuItem disabled={!projects.data} onSelect={() => newGroup()}>
               <FolderPlus />
               {t("New group")}
             </DropdownMenuItem>
@@ -337,7 +336,7 @@ export function ProjectsPanel() {
               last={groups[groups.length - 1]?.id === r.group.id}
               onPress={(e) => pressGroup(e, r.group, () => setCollapsed(r.group.id, !r.collapsed))}
               onRename={(name) => rename(r.group, name)}
-              onStartRename={() => (afterMenu.current = () => setRenaming(r.group.id))}
+              onStartRename={() => (afterMenu.current = { start: () => setRenaming(r.group.id) })}
               onMenuClosed={menuClosed}
               onShift={(dir) => shiftGroup(r.group, dir)}
               onDelete={() => deleteGroup(r.group)}
@@ -359,7 +358,7 @@ export function ProjectsPanel() {
               onRemove={() => remove(r.project)}
               onMove={(g) => moveTo(r.project, g)}
               onPin={(pinned) => setPinned(r.project, pinned)}
-              onNewGroup={() => newGroup([r.project.id], true)}
+              onNewGroup={() => newGroup([r.project.id])}
               onMenuClosed={menuClosed}
             />
           ),

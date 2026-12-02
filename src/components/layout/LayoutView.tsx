@@ -107,7 +107,7 @@ function DropOverlay({ id }: { id: PanelId }) {
   const side = useStore(drag, (s) => s.side)
   if (!dragging || dragging === id) return null
   return (
-    <div className="pointer-events-none absolute inset-0 z-30">
+    <div className="pointer-events-none absolute inset-0 z-(--z-float)">
       {target === id && side && (
         <div className={cn("absolute flex items-center justify-center rounded-md bg-primary-subtle/90 ring-2 ring-primary transition-all duration-(--duration-fast)", OVERLAY[side])}>
           <span className="rounded-sm bg-popover px-2 py-1 text-small font-medium shadow-popover">{t(SIDE_LABEL[side])}</span>
@@ -136,7 +136,7 @@ function DragLabel() {
   const y = useStore(drag, (s) => s.y)
   if (!dragging) return null
   return (
-    <div className="pointer-events-none fixed z-50 rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground" style={{ left: x + 12, top: y + 12 }}>
+    <div className="pointer-events-none fixed z-(--z-overlay) rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground" style={{ left: x + 12, top: y + 12 }}>
       {t("Move “{name}”", { name: t(PANEL_TITLE[dragging]) })} · {t("Esc to cancel")}
     </div>
   )
@@ -192,8 +192,8 @@ function Divider(props: { dir: "row" | "column"; path: number[]; a: number; b: n
             if (px) previewPrefs({ [layoutKey]: resize(layout, path, a, b, next - px[0], px, mins) })
           }}
           onValueCommit={savePrefs}
-          // Above anything layered inside the views it reaches over.
-          className="z-20"
+          // The kit's handle layer (--z-sticky) is above anything layered inside the views it reaches
+          // over (the diff's sticky headers stay below 5); the drop preview (--z-float) covers it.
         />
       )}
     </div>

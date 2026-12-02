@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
-import { tildify } from "@/lib/format"
+import { tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
 import { s } from "@/lib/strings"
 import type { AddState } from "@/lib/store"

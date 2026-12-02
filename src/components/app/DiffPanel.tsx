@@ -3,7 +3,8 @@ import { ChevronDown, ChevronRight, ChevronUp, Columns2, ExternalLink, FileText,
 import { closeDiff, openFile, openLink, openPullRequest, showFileHistory } from "@/lib/commands"
 import { prNumber, prUrl } from "@/lib/github"
 import { isImage, isMarkdown, isSvg } from "@/lib/filetype"
-import { absoluteTime, shortHash } from "@/lib/format"
+import { shortHash } from "@/lib/display"
+import { formatDate } from "@/lib/format"
 import { keyNav } from "@/lib/keys"
 import { prefs, ui, useStore } from "@/lib/store"
 import { STATUS_LETTER } from "@/lib/tree"
@@ -359,7 +360,7 @@ function CommitInfo({ projectId, hash, trunk, fill }: { projectId: string; hash:
               <span>{c.author}</span>
             </Tooltip>
             <span>·</span>
-            <span>{absoluteTime(c.authorTime)}</span>
+            <span>{formatDate(c.authorTime * 1000, { time: true })}</span>
             {c.committer !== c.author && <span>· {t("committed by {name}", { name: c.committer })}</span>}
             <span>·</span>
             <span>

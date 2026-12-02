@@ -4,7 +4,8 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Search, SlidersHorizontal, Tag, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { openPullRequest, pickRow, run, showFileHistory } from "@/lib/commands"
-import { absoluteTime, ago, relativeTime, shortHash, tildify } from "@/lib/format"
+import { ago, relativeTime, shortHash, tildify } from "@/lib/display"
+import { formatDate } from "@/lib/format"
 import { keyNav } from "@/lib/keys"
 import { prefs, selectionKey, ui, useStore, type Selection } from "@/lib/store"
 import { WORKTREE_ROW, type BranchStatus, type HistoryRow, type Overview, type RefLabel, type Trunk } from "@/lib/types"
@@ -843,7 +844,7 @@ const GraphRow = memo(function GraphRow(p: {
         </span>
         <span className="shrink-0 text-caption tabular text-faint-foreground">{tp("{n} commit", "{n} commits", r.branch.commits)}</span>
         <span className="w-[64px] shrink-0 truncate text-caption text-faint-foreground @max-[560px]:hidden">{r.author}</span>
-        <span className="w-[52px] shrink-0 text-right text-caption tabular text-faint-foreground" title={absoluteTime(r.time)}>
+        <span className="w-[52px] shrink-0 text-right text-caption tabular text-faint-foreground" title={formatDate(r.time * 1000, { time: true })}>
           {relativeTime(r.time)}
         </span>
       </div>
@@ -875,7 +876,7 @@ const GraphRow = memo(function GraphRow(p: {
       </span>
       <span className="shrink-0 font-mono text-caption text-faint-foreground @max-[470px]:hidden">{shortHash(r.id)}</span>
       <span className="w-[64px] shrink-0 truncate text-caption text-faint-foreground @max-[560px]:hidden">{r.author}</span>
-      <span className="w-[52px] shrink-0 text-right text-caption tabular text-faint-foreground" title={absoluteTime(r.time)}>
+      <span className="w-[52px] shrink-0 text-right text-caption tabular text-faint-foreground" title={formatDate(r.time * 1000, { time: true })}>
         {relativeTime(r.time)}
       </span>
     </div>
