@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { duration } from "./format"
+import { duration } from "./display"
 import { lang, setLang } from "./i18n"
 
 const initial = lang()

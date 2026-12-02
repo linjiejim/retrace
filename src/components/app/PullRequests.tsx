@@ -3,7 +3,8 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { Check as CheckMark, ChevronRight, CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, RefreshCw, Search } from "lucide-react"
 import { openLink } from "@/lib/commands"
 import { checkTally, sortChecks } from "@/lib/github"
-import { absoluteTime, ago, duration, tildify } from "@/lib/format"
+import { ago, duration, tildify } from "@/lib/display"
+import { formatDate } from "@/lib/format"
 import { prefs, useStore } from "@/lib/store"
 import type { Check, CheckState, PullRequest, PullRequests, Target, Worktree } from "@/lib/types"
 import { t, tp } from "@/lib/i18n"
@@ -366,7 +367,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
         {when && (
           <>
             <span>·</span>
-            <span title={absoluteTime(when)}>{whenLabel}</span>
+            <span title={formatDate(when * 1000, { time: true })}>{whenLabel}</span>
           </>
         )}
         {pr.checks.length > 0 && (

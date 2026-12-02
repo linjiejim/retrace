@@ -3,13 +3,11 @@
 // (see main.tsx), so strings are read at render time and never cached in module constants.
 
 import { zh } from "@/locales/zh"
-import { kitEn } from "@/locales/kit-en"
-import { configureStrings, s, type Strings } from "./strings"
+import { configureStrings, en as kitEn, zh as kitZh } from "./strings"
 
 export type Lang = "zh" | "en"
 export type LangPref = "system" | Lang
 
-const kitZh: Strings = { ...s() }
 let current: Lang = "zh"
 
 /** The system language: Chinese for any zh-* locale, English otherwise. */

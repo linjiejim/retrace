@@ -87,7 +87,7 @@ export function FileIcon({ path, theme, className }: { path: string; theme: File
     return (
       <span
         aria-hidden
-        className={cn("inline-flex h-3.5 w-4 shrink-0 items-center justify-center font-mono text-caption leading-none font-bold tracking-tighter", type.tone === "faint" && "text-faint-foreground", className)}
+        className={cn("inline-flex h-3.5 w-4 shrink-0 items-center justify-center font-mono text-caption leading-none font-semibold tracking-tighter", type.tone === "faint" && "text-faint-foreground", className)}
         style={color(type.tone)}
       >
         {type.letters}

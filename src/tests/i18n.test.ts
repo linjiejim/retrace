@@ -49,9 +49,10 @@ describe("i18n", () => {
   })
 
   it("leaves no Chinese text outside the dictionaries", () => {
-    // Kit defaults, the Chinese date formats and the kit's names for changelog groups (注意, 新增…)
-    // may hold Chinese; elsewhere a line needs `i18n-allow: <why>`.
-    const allowed = ["lib/strings.ts", "lib/format.ts", "lib/changelog.ts"]
+    // Kit defaults, Retrace's compact ages and durations, the kit's names for changelog groups
+    // (注意, 新增…) and the kit guard's vague button labels (确定, 提交) may hold Chinese; elsewhere a
+    // line needs `i18n-allow: <why>`.
+    const allowed = ["lib/strings.ts", "lib/display.ts", "lib/changelog.ts", "tests/design/guard-lib.ts"]
     const hits: string[] = []
     for (const f of sources) {
       const rel = path.relative(root, f)

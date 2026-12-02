@@ -1,7 +1,8 @@
 import { lazy, Suspense, useState } from "react"
 import { ChevronRight, CircleCheck, CircleDot, CircleSlash, ExternalLink, FileDiff, MessageSquare, RefreshCw } from "lucide-react"
 import { openFile, openLink } from "@/lib/commands"
-import { absoluteTime, ago } from "@/lib/format"
+import { ago } from "@/lib/display"
+import { formatDate } from "@/lib/format"
 import { t } from "@/lib/i18n"
 import { arrange, discussionCount, hunkTail } from "@/lib/github"
 import type { PrPost, PrReply, PrThread, PullRequest, ReviewState, Target } from "@/lib/types"
@@ -142,7 +143,7 @@ const REVIEW: Record<ReviewState, { label: string; icon: typeof CircleCheck; cla
 }
 
 function When({ at }: { at: number | null }) {
-  return at ? <span title={absoluteTime(at)}>{ago(at)}</span> : null
+  return at ? <span title={formatDate(at * 1000, { time: true })}>{ago(at)}</span> : null
 }
 
 function PostHeader({ post }: { post: PrPost }) {

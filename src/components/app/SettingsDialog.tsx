@@ -57,7 +57,19 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg">
+      <DialogContent
+        size="lg"
+        // Settings apply as they change, so there's no form to start at: focus the first control
+        // (Language), not the first picker halfway down, where the kit would put a form's focus.
+        onOpenAutoFocus={(e) => {
+          const first = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button, input, [tabindex]")].find(
+            (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled,
+          )
+          if (!first) return
+          e.preventDefault()
+          first.focus()
+        }}
+      >
         <DialogHeader title={t("Settings")} />
         <DialogBody className="pb-5">
           <SettingsSection variant="grouped" icon={<Palette />} title={t("Appearance")}>
