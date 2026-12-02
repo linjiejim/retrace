@@ -1,6 +1,7 @@
-// Retrace's own display formats: compact ages for single-line rows, check durations, short hashes
-// and paths. Dates, file sizes and numbers come from the kit's `lib/format.ts`.
+// Retrace's own display formats: compact ages for single-line rows, full commit times, check
+// durations, short hashes and paths. Dates, file sizes and numbers come from the kit's `lib/format.ts`.
 
+import { formatDate, formatTime } from "./format"
 import { lang } from "./i18n"
 
 /** "35 分钟" / "35m", "2 小时" / "2h", "3 天" / "3d" … — short, for single-line rows. */
@@ -28,6 +29,17 @@ export function ago(unixSeconds: number, now = Date.now()): string {
   const zh = lang() === "zh"
   if (now / 1000 - unixSeconds < 60) return zh ? "刚刚" : "just now"
   return zh ? `${relativeTime(unixSeconds, now)}前` : `${relativeTime(unixSeconds, now)} ago`
+}
+
+/**
+ * When a commit was made (or a PR event happened), in full: 「11月4日 09:12」 this year,
+ * 「2025年11月4日 09:12」 / "Nov 4, 2025 09:12" before. The kit's `formatDate` drops the time for
+ * other years; in a Git tool the time of a commit is data, so it stays.
+ */
+export function dateTime(unixSeconds: number, now = new Date()): string {
+  const d = new Date(unixSeconds * 1000)
+  if (d.getFullYear() === now.getFullYear()) return formatDate(d, { time: true, now })
+  return `${formatDate(d, { now })} ${formatTime(d)}`
 }
 
 /** How long a check ran: "38s", "1m 38s", "1h 2m" (Chinese: "38 秒", "1 分 38 秒", "1 小时 2 分"). */
