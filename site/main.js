@@ -29,7 +29,7 @@ const T = {
     "<strong>主干永远在第 0 列。</strong>agent 的分支从右边汇入，main 始终是一条直线。",
   ],
   "pin.2": ["<strong>Worktrees, folded.</strong> Active, merged and branch-only trees each live in one menu.", "<strong>worktree 收纳好。</strong>进行中、已合并、只有分支的，各收进一个下拉。"],
-  "pin.3": ["<strong>Pull requests, read here.</strong> Open PRs come from your own gh, screenshots and conversation included; squash and merge commits open theirs in one click.", "<strong>在这里看 PR。</strong>开放中的 PR 从你自己的 gh 读出来，截图和讨论都在；squash 合并和 merge 提交一键打开对应的 PR。"],
+  "pin.3": ["<strong>Pull requests, issues and Actions.</strong> Read from your own gh beside the commits, filtered by label group; squash and merge commits open their PR in one click.", "<strong>PR、Issues 和 Actions。</strong>从你自己的 gh 读出来，就在提交旁边，按标签分组筛选；squash 合并和 merge 提交一键打开对应的 PR。"],
   "pin.4": ["<strong>Diffs that read well.</strong> Side by side, highlighted off the main thread.", "<strong>好读的 diff。</strong>默认并排，语法高亮在后台线程里做。"],
   "num.trees": ["worktrees in one view", "棵 worktree 一屏看完"],
   "num.agents": ["agents, no tab juggling", "个 agent，不用来回切"],
