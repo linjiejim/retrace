@@ -2,6 +2,27 @@
 
 [中文](CHANGELOG.zh-CN.md)
 
+## 0.8.0 · 2026-12-07
+
+### New
+
+- **Issues, pull requests and Actions beside the commits.** On a GitHub project the graph's title row now starts with four sections: *Commits*, *Issues*, *PRs* and *Actions* (⌘1–⌘4, also in the View menu). They read GitHub through your own `gh`, as pull requests already did. Pick a row and it opens where a commit's diff does; ↑ / ↓ step through the list. For issues and runs the *Changes* view steps aside, since they have no files.
+- **Filter by category.** Labels sort themselves into groups by their prefix (`area:api`, `area:web`) or as a priority (`P0`–`P3`): pick any labels within a group, and every group you set must match. Issues also filter by assignee, author and whether a pull request is on them; pull requests by review, checks and author; runs by result, workflow, branch, event and who started them. Filters are kept per project.
+- **Issues and runs, read here.** An issue shows its labels, assignees, linked pull requests and every comment, screenshots included. A run shows its jobs and steps; a failed job shows the end of the step that failed, with the error lines in red. A pull request's checks, an issue's or a run's pull request: one click goes there.
+- **Copy as task.** One button puts an issue with all its comments, or a failed run with the end of each failed job's log, on the clipboard, written for Claude Code or Codex to pick up. Retrace still only reads.
+- **A red light for `main`.** When a workflow's latest run on the trunk failed, the *Actions* section shows a red mark, and its list opens with a link to that failure.
+- **What's new after an update.** The first launch on a new version says so once, with what changed; Settings → Updates lists every version's notes in your language, without going online.
+
+### Improved
+
+- **Pull requests in their own section.** The *PRs* dropdown is gone from the title row: the *PRs* section lists open, merged or closed pull requests, and picking one shows its card and files without leaving the list. Switch to *Commits* for its commits; its tab stays there, with ✕ to put it away.
+- **A title row that fits.** In a narrow window the graph's title row drops words step by step (the branch name, then the group names, the section names, the counts) and keeps the icons, instead of drawing names over each other. Hover an icon for its name.
+
+### Fixed
+
+- **Times for older commits.** A commit from an earlier year shows the time of day in its details and tooltip, not only the date.
+- **Focus comes back.** Closing a dialog opened from a menu or a shortcut puts the focus back where it was.
+
 ## 0.7.6 · 2026-11-20
 
 ### Improved
