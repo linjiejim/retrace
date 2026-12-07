@@ -4,7 +4,7 @@
 use crate::tr;
 use super::config::{self, GroupEntry, Prefs, ProjectEntry};
 use super::model::*;
-use super::{cleanup, diff, files, git, github, history, repo, State};
+use super::{board, cleanup, diff, files, git, github, history, repo, State};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -355,10 +355,77 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             json!(repo::compare_with_trunk(&dir, &trunk, &tip, &state.integration)?)
         }
         "pullRequests" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                /// `open` (the default) | `merged` | `closed`
+                state: Option<String>,
+            }
+            let A { id, state: which } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(github::list(&dir, web.as_deref(), which.as_deref().unwrap_or("open")))
+        }
+        "githubViewer" => {
+            let Id { id } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::viewer(&dir, web.as_deref())?)
+        }
+        "issues" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                /// `open` | `closed`
+                state: String,
+            }
+            let A { id, state: which } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::issues(&dir, web.as_deref(), &which))
+        }
+        "issue" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                number: u32,
+            }
+            let A { id, number } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::issue(&dir, web.as_deref(), number)?)
+        }
+        "workflowRuns" => {
+            let Id { id } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::runs(&dir, web.as_deref(), None))
+        }
+        "trunkRuns" => {
+            // The trunk's latest runs, for its red light. No trunk: nothing to read.
             let Id { id } = args(a)?;
             let dir = project_dir(state, &id)?;
             let (trunk, _) = trunk_and_trees(state, &id, &dir)?;
-            json!(github::list(&dir, repo::web_url(&dir, trunk.as_ref()).as_deref()))
+            let web = repo::web_url(&dir, trunk.as_ref());
+            match trunk {
+                Some(t) => json!(board::runs(&dir, web.as_deref(), Some(&t.name))),
+                None => json!(WorkflowRuns { state: "ok", message: None, items: vec![], total: 0 }),
+            }
+        }
+        "workflowRun" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                run: u64,
+            }
+            let A { id, run } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::run_detail(&dir, web.as_deref(), run)?)
+        }
+        "jobLog" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                job: u64,
+            }
+            let A { id, job } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::job_log(&dir, web.as_deref(), job)?)
         }
         "pullRequest" => {
             #[derive(Deserialize)]
@@ -764,6 +831,14 @@ fn remember_deleted(state: &State, id: &str, deleted: DeletedBranch) {
 fn kept_branches(state: &State, id: &str) -> Result<Vec<String>> {
     let cfg = state.config.read().map_err(|_| anyhow!(tr!("配置不可用", "Settings are unavailable")))?;
     Ok(cfg.projects.iter().find(|p| p.path == id).map(|p| p.kept_branches.clone()).unwrap_or_default())
+}
+
+/// The project's folder and its repository's web address (the remote the trunk tracks, else origin).
+fn github_of(state: &State, id: &str) -> Result<(PathBuf, Option<String>)> {
+    let dir = project_dir(state, id)?;
+    let (trunk, _) = trunk_and_trees(state, id, &dir)?;
+    let web = repo::web_url(&dir, trunk.as_ref());
+    Ok((dir, web))
 }
 
 fn trunk_and_trees(state: &State, id: &str, dir: &Path) -> Result<(Option<Trunk>, Vec<Worktree>)> {

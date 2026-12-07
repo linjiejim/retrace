@@ -6,7 +6,7 @@
 //! loads anything remote itself: GitHub's own (attachments, files in the repository) through gh,
 //! anything else with the system's curl, without cookies. Only bytes that are an image come back.
 
-use super::model::{Check, PrDiscussion, PrPost, PrReply, PrThread, PreparedPr, PullRequest, PullRequests, RemoteImage};
+use super::model::{Check, Label, PrDiscussion, PrPost, PrReply, PrThread, PreparedPr, PullRequest, PullRequests, RemoteImage};
 use super::{git, repo};
 use crate::tr;
 use anyhow::{bail, Result};
@@ -15,10 +15,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-const FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,statusCheckRollup,mergeable,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url";
+const FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,statusCheckRollup,mergeable,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url,labels,reviewRequests,assignees";
+/// Merged and closed pull requests: without the checks and mergeability, which make the list slow
+/// (50 with checks took 6 s) and say nothing once a pull request is done.
+const DONE_FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url,labels,reviewRequests,assignees";
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Open pull requests listed at most.
 pub const LIST_LIMIT: u32 = 100;
+/// Merged or closed pull requests listed at most: the latest ones.
+pub const DONE_LIMIT: u32 = 50;
 
 /// Apps started from Finder get a minimal PATH, so look in the usual places first. Not cached:
 /// installing gh while Retrace runs works without a restart.
@@ -51,7 +56,7 @@ impl std::fmt::Display for Failure {
 }
 
 /// How a finished gh run failed: exit code 4 (or its own hint) means it needs a login.
-fn classify(code: Option<i32>, stderr: &str) -> Failure {
+pub(crate) fn classify(code: Option<i32>, stderr: &str) -> Failure {
     if code == Some(4) || stderr.contains("gh auth login") {
         return Failure::NoAuth;
     }
@@ -59,7 +64,7 @@ fn classify(code: Option<i32>, stderr: &str) -> Failure {
     Failure::Other(if line.is_empty() { tr!("gh 运行失败", "gh failed") } else { tr!("gh 运行失败：{line}", "gh failed: {line}") })
 }
 
-fn run(dir: &Path, args: &[&str]) -> std::result::Result<String, Failure> {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> std::result::Result<String, Failure> {
     let spawned = gh(dir, args).spawn();
     let child = match spawned {
         Ok(c) => c,
@@ -74,7 +79,7 @@ fn run(dir: &Path, args: &[&str]) -> std::result::Result<String, Failure> {
     }
 }
 
-fn gh(dir: &Path, args: &[&str]) -> Command {
+pub(crate) fn gh(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(binary());
     cmd.args(args)
         .current_dir(dir)
@@ -97,24 +102,39 @@ pub fn repo_slug(web_url: &str) -> Option<String> {
     (parts.len() == 3 && parts.iter().all(|p| ok(p))).then(|| rest.to_string())
 }
 
-/// Open pull requests, newest first (gh's order). Never an error: the state says what went wrong.
-pub fn list(dir: &Path, web_url: Option<&str>) -> PullRequests {
+/// Pull requests in one state (`open`, `merged` or `closed`), newest first (gh's order). Never an
+/// error: the state says what went wrong.
+pub fn list(dir: &Path, web_url: Option<&str>, which: &str) -> PullRequests {
     let Some(slug) = web_url.and_then(repo_slug) else {
         return PullRequests { state: "noGithub", message: None, items: vec![] };
     };
-    let limit = LIST_LIMIT.to_string();
-    match run(dir, &["pr", "list", "-R", &slug, "--state", "open", "--limit", &limit, "--json", FIELDS]) {
+    let (which, fields, limit) = match which {
+        "merged" => ("merged", DONE_FIELDS, DONE_LIMIT),
+        "closed" => ("closed", DONE_FIELDS, DONE_LIMIT),
+        _ => ("open", FIELDS, LIST_LIMIT),
+    };
+    let limit = limit.to_string();
+    let mut args = vec!["pr", "list", "-R", &slug, "--state", which, "--limit", &limit, "--json", fields];
+    // gh's "closed" holds merged ones too: GitHub leaves them out, so the limit counts closed ones only.
+    if which == "closed" {
+        args.extend(["--search", "is:unmerged"]);
+    }
+    match run(dir, &args) {
         Ok(text) => match parse_list(&text) {
             Some(items) => PullRequests { state: "ok", message: None, items },
             None => PullRequests { state: "error", message: Some(tr!("看不懂 gh 的输出", "Couldn't read gh's output")), items: vec![] },
         },
-        Err(f) => {
-            let state = match f {
-                Failure::NoGh => "noGh",
-                Failure::NoAuth => "noAuth",
-                Failure::Other(_) => "error",
-            };
-            PullRequests { state, message: Some(f.to_string()), items: vec![] }
+        Err(f) => PullRequests { state: f.state(), message: Some(f.to_string()), items: vec![] },
+    }
+}
+
+impl Failure {
+    /// The state a list reports for it.
+    pub fn state(&self) -> &'static str {
+        match self {
+            Failure::NoGh => "noGh",
+            Failure::NoAuth => "noAuth",
+            Failure::Other(_) => "error",
         }
     }
 }
@@ -315,7 +335,7 @@ pub fn discussion(dir: &Path, web_url: Option<&str>, number: u32) -> Result<PrDi
     parse_discussion(&v).ok_or_else(|| anyhow::anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output")))
 }
 
-fn author(v: &Value) -> String {
+pub(crate) fn author(v: &Value) -> String {
     // A deleted account comes back as null; GitHub shows it as "ghost".
     login(v, "author").unwrap_or_else(|| "ghost".into())
 }
@@ -325,7 +345,7 @@ fn line_no(v: &Value, key: &str) -> Option<u32> {
 }
 
 /// `nodes`, and whether `totalCount` says there are more.
-fn nodes<'a>(v: &'a Value, key: &str) -> (&'a [Value], bool) {
+pub(crate) fn nodes<'a>(v: &'a Value, key: &str) -> (&'a [Value], bool) {
     let list = v.get(key).and_then(|c| c.get("nodes")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     let total = v.get(key).and_then(|c| c.get("totalCount")).and_then(Value::as_u64).unwrap_or(0);
     (list, total > list.len() as u64)
@@ -399,7 +419,7 @@ pub fn parse_list(text: &str) -> Option<Vec<PullRequest>> {
     Some(v.as_array()?.iter().filter_map(parse_pr).collect())
 }
 
-fn s<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -452,7 +472,45 @@ pub fn parse_pr(v: &Value) -> Option<PullRequest> {
         closed_at: time(s(v, "closedAt")),
         url: s(v, "url").to_string(),
         body: v.get("body").and_then(Value::as_str).map(str::to_string),
+        labels: parse_labels(v.get("labels")),
+        review_requests: v
+            .get("reviewRequests")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            // A person by login; a team by its slug, as GitHub writes it after the org (`@org/slug`).
+            .filter_map(|r| Some(r.get("login").or_else(|| r.get("slug")).or_else(|| r.get("name"))?.as_str()?.to_string()))
+            .filter(|n| !n.is_empty())
+            .collect(),
+        assignees: logins(v.get("assignees")),
     })
+}
+
+/// `[{login}]`, or GraphQL's `{nodes: [{login}]}`.
+pub(crate) fn logins(v: Option<&Value>) -> Vec<String> {
+    let list = v.and_then(|v| v.as_array().or_else(|| v.get("nodes").and_then(Value::as_array)));
+    list.into_iter().flatten().filter_map(|a| a.get("login").and_then(Value::as_str)).filter(|l| !l.is_empty()).map(str::to_string).collect()
+}
+
+/// Labels from gh (`[{name, color, description}]`) or GraphQL (`{nodes: [...]}`). The colour is kept
+/// only when it is six hex digits: it ends up in a style.
+pub(crate) fn parse_labels(v: Option<&Value>) -> Vec<Label> {
+    let list = v.and_then(|v| v.as_array().or_else(|| v.get("nodes").and_then(Value::as_array)));
+    list.into_iter()
+        .flatten()
+        .filter_map(|l| {
+            let name = s(l, "name");
+            if name.is_empty() {
+                return None;
+            }
+            let color = s(l, "color").trim_start_matches('#');
+            Some(Label {
+                name: name.to_string(),
+                color: (color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit())).then(|| color.to_ascii_lowercase()),
+                description: Some(s(l, "description").to_string()).filter(|d| !d.is_empty()),
+            })
+        })
+        .collect()
 }
 
 /// Check runs and commit statuses in one list. A re-run check appears once, as its latest run.
@@ -634,6 +692,24 @@ mod tests {
         assert!(parse_pr(&bad).is_none(), "an oid that isn't hex never reaches git");
         assert_eq!(parse_list(&format!("[{v}, {bad}]")).unwrap().len(), 1);
         assert!(parse_list("not json").is_none());
+    }
+
+    #[test]
+    fn reads_labels_reviewers_and_assignees() {
+        let v = json!({
+            "number": 9, "title": "t", "author": {"login": "a"}, "state": "OPEN", "headRefOid": HEAD, "baseRefOid": BASE,
+            "labels": [{"name": "area:api", "color": "1D76DB", "description": "API"}, {"name": "x", "color": "red"}, {"name": ""}],
+            "reviewRequests": [{"__typename": "User", "login": "linjiejim"}, {"__typename": "Team", "name": "Core team", "slug": "core"}],
+            "assignees": [{"login": "b"}, {"login": ""}]
+        });
+        let pr = parse_pr(&v).unwrap();
+        assert_eq!(pr.labels.iter().map(|l| (l.name.as_str(), l.color.as_deref())).collect::<Vec<_>>(), [("area:api", Some("1d76db")), ("x", None)]);
+        assert_eq!(pr.labels[0].description.as_deref(), Some("API"));
+        assert_eq!(pr.review_requests, ["linjiejim", "core"], "a team by its slug");
+        assert_eq!(pr.assignees, ["b"]);
+        let bare = json!({"number": 1, "headRefOid": HEAD, "baseRefOid": BASE});
+        let pr = parse_pr(&bare).unwrap();
+        assert!(pr.labels.is_empty() && pr.review_requests.is_empty() && pr.assignees.is_empty(), "fields gh didn't send are empty");
     }
 
     #[test]
