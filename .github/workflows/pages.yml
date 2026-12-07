@@ -23,15 +23,15 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/configure-pages@v5
       # Cloudflare Web Analytics, "domain=token": the loader goes into the uploaded copy of site/*.html,
       # never into the repo. Unset (forks) → the pages are left alone.
       - run: node scripts/cf-web-analytics.mjs site
         env:
           CF_WEB_ANALYTICS: ${{ vars.CF_WEB_ANALYTICS }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
