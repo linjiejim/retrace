@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query"
-import { api } from "@/lib/api"
+import { api, type PrState } from "@/lib/api"
 import { prOfBranch } from "@/lib/github"
 import type { BranchRef, BranchStatus, Overview, PreparedPr, PullRequest, Target, TreeStatus, Trunk, TrunkCompare, Worktree } from "@/lib/types"
 
@@ -125,11 +125,55 @@ export const useFileContent = (id: string | null, target: Target | null, path: s
 
 /**
  * Open pull requests. `gh` takes a second or two and goes over the network, so file-system events
- * don't refresh it: it goes stale after two minutes and is read again on ⌘R or when the menu opens.
+ * don't refresh it: it goes stale after two minutes and is read again on ⌘R, the PR section's Refresh, or
+ * when that section shows it again.
  */
 export const pullsQuery = (id: string | null) => ({ queryKey: ["pulls", id], queryFn: () => api.pullRequests(id!), staleTime: 120_000 })
 
 export const usePullRequests = (id: string | null, enabled: boolean) => useQuery({ ...pullsQuery(id), enabled: enabled && !!id })
+
+/** Pull requests in one state for the PR section; the open ones are the list above. */
+export const usePrList = (id: string | null, state: PrState, enabled: boolean) =>
+  useQuery(state === "open" ? { ...pullsQuery(id), enabled: enabled && !!id } : { queryKey: ["pulls", id, state], queryFn: () => api.pullRequests(id!, state), staleTime: 120_000, enabled: enabled && !!id })
+
+/** Who "me" is in the GitHub sections' filters. Read once; ⌘R reads it again (after `gh auth switch`). */
+export const useGithubViewer = (id: string | null, enabled: boolean) =>
+  useQuery({ queryKey: ["ghViewer", id], queryFn: () => api.githubViewer(id!), enabled: enabled && !!id, staleTime: Infinity, retry: false })
+
+/** Like pull requests, issues and runs go over the network: stale after two minutes, read again on request. */
+export const useIssues = (id: string | null, state: "open" | "closed", enabled: boolean) =>
+  useQuery({ queryKey: ["issues", id, state], queryFn: () => api.issues(id!, state), enabled: enabled && !!id, staleTime: 120_000 })
+
+export const useIssue = (id: string | null, n: number | null) =>
+  useQuery({ queryKey: ["issue", id, n], queryFn: () => api.issue(id!, n!), enabled: !!id && !!n, staleTime: 60_000 })
+
+/** While `watch` (the Actions section is shown) and a run is still going: read again every 15 seconds. */
+export const useRuns = (id: string | null, enabled: boolean, watch: boolean) =>
+  useQuery({
+    queryKey: ["runs", id],
+    queryFn: () => api.workflowRuns(id!),
+    enabled: enabled && !!id,
+    staleTime: 120_000,
+    refetchInterval: (q) => (watch && q.state.data?.items.some((r) => r.state === "pending") ? 15_000 : false),
+  })
+
+/** The trunk's latest runs, read when the project opens: the Actions section's red light. */
+export const useTrunkRuns = (id: string | null, enabled: boolean) =>
+  useQuery({ queryKey: ["trunkRuns", id], queryFn: () => api.trunkRuns(id!), enabled: enabled && !!id, staleTime: 120_000 })
+
+/** Read again every 15 seconds until the run completes. */
+export const useRunDetail = (id: string | null, run: number | null) =>
+  useQuery({
+    queryKey: ["run", id, run],
+    queryFn: () => api.workflowRun(id!, run!),
+    enabled: !!id && !!run,
+    staleTime: 60_000,
+    refetchInterval: (q) => (q.state.data && q.state.data.run.status !== "completed" ? 15_000 : false),
+  })
+
+/** A finished job's log doesn't change (a re-run is a new job). */
+export const useJobLog = (id: string | null, job: number | null, enabled: boolean) =>
+  useQuery({ queryKey: ["jobLog", id, job], queryFn: () => api.jobLog(id!, job!), enabled: enabled && !!id && !!job, staleTime: Infinity, retry: false })
 
 /** The list as already read; never starts a gh call itself. */
 export const useCachedPullRequests = (id: string | null) => useQuery({ ...pullsQuery(id), enabled: false })

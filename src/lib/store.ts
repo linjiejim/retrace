@@ -71,7 +71,20 @@ export interface UiState {
   adding: AddState | null
   /** A fetch from the remote is running. */
   fetching: boolean
+  /** What the graph area shows: the commits, or the project's issues, pull requests or Actions runs. The same for every project. */
+  section: Section
+  /** Whether each section's detail was open when it was left; it comes back that way. */
+  detailOpen: Partial<Record<Section, boolean>>
+  /** The issue and the workflow run picked in their sections (the pull request is the PR tab). */
+  issue: number | null
+  run: number | null
+  /** ↑ / ↓ in the PR section: the row to open with → or Enter (opening each would read and fetch it). */
+  prCursor: number | null
+  /** The filter typed in a GitHub section. */
+  ghQuery: string
 }
+
+export type Section = "commits" | "issues" | "prs" | "actions"
 
 export interface Prefs {
   diffStyle: "split" | "unified"
@@ -106,7 +119,20 @@ export interface Prefs {
   collapsedGroups: string[]
   /** Icons in the changes and files lists. */
   fileIcons: FileIconTheme
+  /** The GitHub sections' filters per project. */
+  github: Record<string, GitHubView>
 }
+
+/** The GitHub sections' filters for one project: states, and facet values (see `lib/board.ts`). */
+export interface GitHubView {
+  issueState: "open" | "closed"
+  prState: "open" | "merged" | "closed"
+  issues: Record<string, string[] | undefined>
+  prs: Record<string, string[] | undefined>
+  actions: Record<string, string[] | undefined>
+}
+
+export const DEFAULT_GITHUB_VIEW: GitHubView = { issueState: "open", prState: "open", issues: {}, prs: {}, actions: {} }
 
 export type FileIconTheme = "minimal" | "outline" | "color" | "letters"
 
@@ -134,6 +160,7 @@ const defaults: Prefs = {
   autoUpdate: true,
   collapsedGroups: [],
   fileIcons: "color",
+  github: {},
 }
 
 function loadPrefs(): Prefs {
@@ -190,6 +217,12 @@ export const ui = createStore<UiState>({
   historyDepth: 0,
   adding: null,
   fetching: false,
+  section: "commits",
+  detailOpen: {},
+  issue: null,
+  run: null,
+  prCursor: null,
+  ghQuery: "",
 })
 ui.subscribe(() => {
   const id = ui.get().projectId

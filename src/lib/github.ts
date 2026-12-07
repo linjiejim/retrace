@@ -11,6 +11,15 @@ export function prNumber(subject: string): number | null {
 
 export const prUrl = (webUrl: string, n: number) => `${webUrl}/pull/${n}`
 
+/** The workflow run a check's link points at, when it is one of this repository's (`…/actions/runs/<id>/job/<id>`). */
+export function actionsRun(url: string, webUrl: string): number | null {
+  const m = inRepo(url, webUrl, "actions/runs/") ? /^\/actions\/runs\/(\d+)(?:[/?#]|$)/.exec(url.slice(webUrl.length)) : null
+  return m ? Number(m[1]) : null
+}
+
+/** A link into this repository on GitHub, whatever case the remote is written in (GitHub's links use the repository's own). */
+export const inRepo = (url: string, webUrl: string, path: string) => url.toLowerCase().startsWith(`${webUrl}/${path}`.toLowerCase())
+
 /** Cancelled counts as failed, as GitHub's own rollup does; skipped and neutral count as neither. */
 export function checkTally(checks: Check[]) {
   let failed = 0

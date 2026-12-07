@@ -287,6 +287,130 @@ export interface PullRequest {
   url: string
   /** Only when one pull request is read. */
   body: string | null
+  labels: Label[]
+  /** Logins of the people asked to review, slugs of the teams. */
+  reviewRequests: string[]
+  assignees: string[]
+}
+
+/** A label on GitHub. `color`: six hex digits, without `#`. */
+export interface Label {
+  name: string
+  color: string | null
+  description: string | null
+}
+
+/** A list read through gh: the state says when it isn't available. */
+export type GhListState = "ok" | "noGh" | "noAuth" | "noGithub" | "error"
+
+export interface LinkedPr {
+  number: number
+  title: string
+  state: "open" | "merged" | "closed"
+  isDraft: boolean
+  url: string
+}
+
+export interface Issue {
+  number: number
+  title: string
+  state: "open" | "closed"
+  stateReason: "completed" | "notPlanned" | "duplicate" | "reopened" | null
+  author: string
+  assignees: string[]
+  labels: Label[]
+  milestone: string | null
+  comments: number
+  /** Pull requests that close it when they merge. */
+  linkedPrs: LinkedPr[]
+  createdAt: number | null
+  updatedAt: number | null
+  closedAt: number | null
+  url: string
+}
+
+export interface Issues {
+  state: GhListState | "disabled"
+  message: string | null
+  /** The most recently updated ones. */
+  items: Issue[]
+  /** How many there are in this state on GitHub. */
+  total: number
+}
+
+export interface IssueDetail {
+  issue: Issue
+  body: string
+  comments: PrReply[]
+  /** Older comments weren't read. */
+  moreComments: boolean
+}
+
+export interface WorkflowRun {
+  id: number
+  number: number
+  attempt: number
+  title: string
+  workflow: string
+  workflowId: number
+  branch: string | null
+  sha: string
+  event: string
+  status: "queued" | "waiting" | "inProgress" | "completed"
+  state: CheckState
+  actor: string | null
+  prs: number[]
+  createdAt: number | null
+  updatedAt: number | null
+  startedAt: number | null
+  url: string
+}
+
+export interface WorkflowRuns {
+  state: GhListState
+  message: string | null
+  items: WorkflowRun[]
+  total: number
+}
+
+export interface RunStep {
+  number: number
+  name: string
+  state: CheckState
+  startedAt: number | null
+  completedAt: number | null
+}
+
+export interface RunJob {
+  id: number
+  name: string
+  state: CheckState
+  status: WorkflowRun["status"]
+  startedAt: number | null
+  completedAt: number | null
+  url: string
+  steps: RunStep[]
+}
+
+export interface RunDetail {
+  run: WorkflowRun
+  jobs: RunJob[]
+}
+
+export interface LogLine {
+  text: string
+  kind: "error" | "warning" | "group" | "plain"
+}
+
+/** The end of the failed step in a job's log. */
+export interface JobLog {
+  /** The failed step's first line (`Run npm test`), when the log marks one. */
+  step: string | null
+  lines: LogLine[]
+  /** Lines left out above these. */
+  skipped: number
+  /** Only the start of a very long log was read. */
+  cut: boolean
 }
 
 export type CheckState = "success" | "failure" | "pending" | "skipped" | "neutral" | "cancelled"

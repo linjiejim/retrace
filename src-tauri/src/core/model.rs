@@ -375,6 +375,162 @@ pub struct PullRequest {
     pub url: String,
     /// Only when one pull request is read.
     pub body: Option<String>,
+    pub labels: Vec<Label>,
+    /// Logins of the people asked to review, and slugs of the teams.
+    pub review_requests: Vec<String>,
+    pub assignees: Vec<String>,
+}
+
+/// A label on GitHub. `color`: six hex digits, as GitHub stores it (no `#`).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    pub name: String,
+    pub color: Option<String>,
+    pub description: Option<String>,
+}
+
+/// A pull request that will close an issue when it merges (linked to it on GitHub).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedPr {
+    pub number: u32,
+    pub title: String,
+    /// `open` | `merged` | `closed`
+    pub state: &'static str,
+    pub is_draft: bool,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Issue {
+    pub number: u32,
+    pub title: String,
+    /// `open` | `closed`
+    pub state: &'static str,
+    /// Why it was closed: `completed` | `notPlanned` | `duplicate`; `reopened` while open again.
+    pub state_reason: Option<&'static str>,
+    pub author: String,
+    pub assignees: Vec<String>,
+    pub labels: Vec<Label>,
+    pub milestone: Option<String>,
+    pub comments: u64,
+    pub linked_prs: Vec<LinkedPr>,
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    pub closed_at: Option<i64>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Issues {
+    /// `ok` | `noGh` | `noAuth` | `noGithub` | `disabled` (issues turned off) | `error`
+    pub state: &'static str,
+    pub message: Option<String>,
+    /// The most recently updated ones.
+    pub items: Vec<Issue>,
+    /// How many there are in this state on GitHub.
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueDetail {
+    pub issue: Issue,
+    pub body: String,
+    /// In time order; hidden ones left out.
+    pub comments: Vec<PrReply>,
+    /// Older comments not read.
+    pub more_comments: bool,
+}
+
+/// A GitHub Actions workflow run.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRun {
+    pub id: u64,
+    pub number: u64,
+    pub attempt: u32,
+    pub title: String,
+    pub workflow: String,
+    pub workflow_id: u64,
+    pub branch: Option<String>,
+    pub sha: String,
+    pub event: String,
+    /// `queued` | `waiting` | `inProgress` | `completed`
+    pub status: &'static str,
+    /// As a check: `success` | `failure` | `pending` | `skipped` | `neutral` | `cancelled`
+    pub state: &'static str,
+    pub actor: Option<String>,
+    pub prs: Vec<u32>,
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    pub started_at: Option<i64>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRuns {
+    /// `ok` | `noGh` | `noAuth` | `noGithub` | `error`
+    pub state: &'static str,
+    pub message: Option<String>,
+    pub items: Vec<WorkflowRun>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunStep {
+    pub number: u32,
+    pub name: String,
+    pub state: &'static str,
+    pub started_at: Option<i64>,
+    pub completed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunJob {
+    pub id: u64,
+    pub name: String,
+    pub state: &'static str,
+    pub status: &'static str,
+    pub started_at: Option<i64>,
+    pub completed_at: Option<i64>,
+    pub url: String,
+    pub steps: Vec<RunStep>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunDetail {
+    pub run: WorkflowRun,
+    pub jobs: Vec<RunJob>,
+}
+
+/// One line of a job's log, without its timestamp and colours.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLine {
+    pub text: String,
+    /// `error` | `warning` | `group` (a section's title) | `plain`
+    pub kind: &'static str,
+}
+
+/// The end of the failed step in a job's log.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLog {
+    /// The failed step's first line (`Run npm test`), when the log marks one.
+    pub step: Option<String>,
+    pub lines: Vec<LogLine>,
+    /// Lines of that step (or the log) left out above these.
+    pub skipped: usize,
+    /// Only the first 20 MB of the log were read.
+    pub cut: bool,
 }
 
 /// One CI check of a pull request's head commit (a check run or a commit status).

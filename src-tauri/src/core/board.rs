@@ -1,0 +1,580 @@
+//! The GitHub sections: a project's issues and Actions runs, read through the user's own `gh` like
+//! pull requests are (see `github.rs`). Read-only: nothing here writes to GitHub or the repository.
+
+use super::github::{author, classify, gh, logins, nodes, parse_labels, repo_slug, run, s, time, Failure};
+use super::model::{Issue, IssueDetail, Issues, JobLog, LinkedPr, LogLine, PrReply, RunDetail, RunJob, RunStep, WorkflowRun, WorkflowRuns};
+use super::git;
+use crate::tr;
+use anyhow::{anyhow, bail, Result};
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+
+/// Issues listed at most: the most recently updated ones.
+pub const ISSUE_LIMIT: u32 = 100;
+/// Workflow runs listed at most: the latest ones.
+pub const RUN_LIMIT: u32 = 100;
+/// The most of a job's log read.
+pub const LOG_LIMIT: usize = 20 * 1024 * 1024;
+/// Lines of the failed step shown (its end); lines of the log's end when no step failed visibly.
+pub const STEP_LINES: usize = 150;
+pub const TAIL_LINES: usize = 80;
+const LOG_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// `host`, `owner`, `name` of the project's GitHub repository.
+struct Repo {
+    host: String,
+    owner: String,
+    name: String,
+}
+
+fn repo(web_url: Option<&str>) -> Option<Repo> {
+    let slug = web_url.and_then(repo_slug)?;
+    let mut parts = slug.split('/').map(str::to_string);
+    Some(Repo { host: parts.next()?, owner: parts.next()?, name: parts.next()? })
+}
+
+fn no_github() -> anyhow::Error {
+    anyhow!(tr!("这个项目没有 GitHub 远程仓库", "This project has no GitHub remote"))
+}
+
+fn unreadable() -> anyhow::Error {
+    anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output"))
+}
+
+fn json(text: &str) -> Result<Value> {
+    serde_json::from_str(text).map_err(|_| unreadable())
+}
+
+/// `gh api <endpoint>` on the project's host.
+fn api(dir: &Path, r: &Repo, endpoint: &str) -> std::result::Result<String, Failure> {
+    run(dir, &["api", endpoint, "--hostname", &r.host])
+}
+
+fn graphql(dir: &Path, r: &Repo, query: &str, extra: &[String]) -> std::result::Result<String, Failure> {
+    let (owner, name, query) = (format!("owner={}", r.owner), format!("name={}", r.name), format!("query={query}"));
+    // -f: owner and name stay strings (-F would turn "123" into a number and "@x" into a file).
+    let mut args: Vec<&str> = vec!["api", "graphql", "--hostname", &r.host, "-f", &owner, "-f", &name];
+    for e in extra {
+        args.extend(["-F", e.as_str()]);
+    }
+    args.extend(["-f", &query]);
+    run(dir, &args)
+}
+
+// ---------- who am I ----------
+
+/// The login gh uses on the project's host: who "me" is in the filters.
+pub fn viewer(dir: &Path, web_url: Option<&str>) -> Result<Option<String>> {
+    let Some(r) = repo(web_url) else { return Ok(None) };
+    let text = api(dir, &r, "user").map_err(|f| anyhow!(f.to_string()))?;
+    Ok(json(&text)?.get("login").and_then(Value::as_str).filter(|l| !l.is_empty()).map(str::to_string))
+}
+
+// ---------- issues ----------
+
+const LINKED: &str = "closedByPullRequestsReferences(first:5,includeClosedPrs:true){nodes{number title state isDraft url}}";
+
+fn issue_fields(linked: bool) -> String {
+    format!(
+        "number title state stateReason url createdAt updatedAt closedAt author{{login}} assignees(first:10){{nodes{{login}}}} \
+labels(first:20){{nodes{{name color description}}}} milestone{{title}} comments{{totalCount}} {}",
+        if linked { LINKED } else { "" }
+    )
+}
+
+/// GitHub Enterprise Server before the field existed answers "Field '…' doesn't exist on type 'Issue'".
+fn without_linked(f: &Failure) -> bool {
+    matches!(f, Failure::Other(m) if m.contains("closedByPullRequestsReferences"))
+}
+
+/// Open or closed issues, the most recently updated first. Never an error: the state says what went wrong.
+pub fn issues(dir: &Path, web_url: Option<&str>, which: &str) -> Issues {
+    let fail = |state, message| Issues { state, message, items: vec![], total: 0 };
+    let Some(r) = repo(web_url) else { return fail("noGithub", None) };
+    let states = if which == "closed" { "CLOSED" } else { "OPEN" };
+    let query = |linked: bool| {
+        format!(
+            "query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{hasIssuesEnabled \
+issues(first:{ISSUE_LIMIT},states:[{states}],orderBy:{{field:UPDATED_AT,direction:DESC}}){{totalCount nodes{{{}}}}}}}}}",
+            issue_fields(linked)
+        )
+    };
+    let text = match graphql(dir, &r, &query(true), &[]) {
+        Err(f) if without_linked(&f) => graphql(dir, &r, &query(false), &[]),
+        other => other,
+    };
+    match text {
+        Ok(text) => match serde_json::from_str::<Value>(&text).ok().as_ref().and_then(parse_issues) {
+            Some(list) => list,
+            None => fail("error", Some(tr!("看不懂 gh 的输出", "Couldn't read gh's output"))),
+        },
+        Err(f) => fail(f.state(), Some(f.to_string())),
+    }
+}
+
+pub fn parse_issues(v: &Value) -> Option<Issues> {
+    let repo = v.get("data")?.get("repository")?;
+    if !repo.is_object() {
+        return None;
+    }
+    if repo.get("hasIssuesEnabled").and_then(Value::as_bool) == Some(false) {
+        return Some(Issues { state: "disabled", message: None, items: vec![], total: 0 });
+    }
+    let list = repo.get("issues")?;
+    let total = list.get("totalCount").and_then(Value::as_u64).unwrap_or(0);
+    let items = list.get("nodes")?.as_array()?.iter().filter_map(parse_issue).collect();
+    Some(Issues { state: "ok", message: None, items, total })
+}
+
+fn pr_state(v: &Value) -> &'static str {
+    match s(v, "state") {
+        "MERGED" => "merged",
+        "CLOSED" => "closed",
+        _ => "open",
+    }
+}
+
+pub fn parse_issue(v: &Value) -> Option<Issue> {
+    let number = u32::try_from(v.get("number")?.as_u64()?).ok()?;
+    let linked_prs = v
+        .get("closedByPullRequestsReferences")
+        .and_then(|c| c.get("nodes"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            Some(LinkedPr {
+                number: u32::try_from(p.get("number")?.as_u64()?).ok()?,
+                title: s(p, "title").to_string(),
+                state: pr_state(p),
+                is_draft: p.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
+                url: s(p, "url").to_string(),
+            })
+        })
+        .collect();
+    Some(Issue {
+        number,
+        title: s(v, "title").to_string(),
+        state: if s(v, "state") == "CLOSED" { "closed" } else { "open" },
+        state_reason: match s(v, "stateReason") {
+            "COMPLETED" => Some("completed"),
+            "NOT_PLANNED" => Some("notPlanned"),
+            "DUPLICATE" => Some("duplicate"),
+            "REOPENED" => Some("reopened"),
+            _ => None,
+        },
+        author: author(v),
+        assignees: logins(v.get("assignees")),
+        labels: parse_labels(v.get("labels")),
+        milestone: v.get("milestone").map(|m| s(m, "title").to_string()).filter(|m| !m.is_empty()),
+        comments: v.get("comments").and_then(|c| c.get("totalCount")).and_then(Value::as_u64).unwrap_or(0),
+        linked_prs,
+        created_at: time(s(v, "createdAt")),
+        updated_at: time(s(v, "updatedAt")),
+        closed_at: time(s(v, "closedAt")),
+        url: s(v, "url").to_string(),
+    })
+}
+
+/// One issue with its text and its latest 100 comments.
+pub fn issue(dir: &Path, web_url: Option<&str>, number: u32) -> Result<IssueDetail> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    // `thread`: `comments` already asks for the count above, with other arguments.
+    let query = |linked: bool| {
+        format!(
+            "query($owner:String!,$name:String!,$n:Int!){{repository(owner:$owner,name:$name){{issue(number:$n){{{} body \
+thread:comments(last:100){{totalCount nodes{{author{{login}} body createdAt url isMinimized}}}}}}}}}}",
+            issue_fields(linked)
+        )
+    };
+    let n = vec![format!("n={number}")];
+    let text = match graphql(dir, &r, &query(true), &n) {
+        Err(f) if without_linked(&f) => graphql(dir, &r, &query(false), &n),
+        other => other,
+    }
+    .map_err(|f| anyhow!(f.to_string()))?;
+    parse_issue_detail(&json(&text)?).ok_or_else(unreadable)
+}
+
+pub fn parse_issue_detail(v: &Value) -> Option<IssueDetail> {
+    let node = v.get("data")?.get("repository")?.get("issue")?;
+    let issue = parse_issue(node)?;
+    let (list, more_comments) = nodes(node, "thread");
+    let comments = list
+        .iter()
+        // Hidden on GitHub (spam, off-topic, outdated): hidden here too.
+        .filter(|c| !c.get("isMinimized").and_then(Value::as_bool).unwrap_or(false))
+        .map(|c| PrReply { author: author(c), body: s(c, "body").to_string(), at: time(s(c, "createdAt")), url: s(c, "url").to_string() })
+        .collect();
+    Some(IssueDetail { issue, body: s(node, "body").to_string(), comments, more_comments })
+}
+
+// ---------- Actions ----------
+
+/// Runs on the trunk read for its red light: enough to see each workflow's latest finished run.
+pub const TRUNK_RUN_LIMIT: u32 = 20;
+
+/// The latest workflow runs, or with `branch` only that branch's latest few. A run of a pull request
+/// from a fork whose branch has the same name is still among them (`exclude_pull_requests` only
+/// empties their pull request lists): the trunk's red light skips pull request events itself.
+/// Never an error: the state says what went wrong.
+pub fn runs(dir: &Path, web_url: Option<&str>, branch: Option<&str>) -> WorkflowRuns {
+    let fail = |state, message| WorkflowRuns { state, message, items: vec![], total: 0 };
+    let Some(r) = repo(web_url) else { return fail("noGithub", None) };
+    let query = match branch {
+        Some(b) => format!("branch={}&per_page={TRUNK_RUN_LIMIT}&exclude_pull_requests=true", encode(b)),
+        None => format!("per_page={RUN_LIMIT}"),
+    };
+    match api(dir, &r, &format!("repos/{}/{}/actions/runs?{query}", r.owner, r.name)) {
+        Ok(text) => match serde_json::from_str::<Value>(&text).ok().as_ref().and_then(|v| parse_runs(v, &r.owner, &r.name)) {
+            Some(list) => list,
+            None => fail("error", Some(tr!("看不懂 gh 的输出", "Couldn't read gh's output"))),
+        },
+        Err(f) => fail(f.state(), Some(f.to_string())),
+    }
+}
+
+/// Runs of `owner/name`; their pull requests only when they're this repository's (a run in a fork
+/// can list the upstream's).
+pub fn parse_runs(v: &Value, owner: &str, name: &str) -> Option<WorkflowRuns> {
+    let items = v.get("workflow_runs")?.as_array()?.iter().filter_map(|run| parse_run(run, owner, name)).collect();
+    Some(WorkflowRuns { state: "ok", message: None, items, total: v.get("total_count").and_then(Value::as_u64).unwrap_or(0) })
+}
+
+/// A query value: everything but unreserved characters percent-encoded (a branch can hold `&`, `#`, `+`).
+fn encode(v: &str) -> String {
+    v.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// REST's status, in fewer words.
+fn status(v: &Value) -> &'static str {
+    match s(v, "status") {
+        "completed" => "completed",
+        "in_progress" => "inProgress",
+        "waiting" | "action_required" => "waiting",
+        _ => "queued",
+    }
+}
+
+/// A run, job or step as a check state: still going is pending; done, by its conclusion.
+fn state(v: &Value) -> &'static str {
+    if s(v, "status") != "completed" {
+        return "pending";
+    }
+    match s(v, "conclusion") {
+        "success" => "success",
+        "failure" | "timed_out" | "startup_failure" | "action_required" => "failure",
+        "cancelled" => "cancelled",
+        "skipped" => "skipped",
+        _ => "neutral",
+    }
+}
+
+fn id(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(Value::as_u64)
+}
+
+pub fn parse_run(v: &Value, owner: &str, name: &str) -> Option<WorkflowRun> {
+    let ours = format!("/repos/{owner}/{name}").to_ascii_lowercase();
+    Some(WorkflowRun {
+        id: id(v, "id")?,
+        number: id(v, "run_number").unwrap_or(0),
+        attempt: id(v, "run_attempt").and_then(|a| u32::try_from(a).ok()).unwrap_or(1),
+        title: s(v, "display_title").to_string(),
+        workflow: s(v, "name").to_string(),
+        workflow_id: id(v, "workflow_id").unwrap_or(0),
+        branch: Some(s(v, "head_branch").to_string()).filter(|b| !b.is_empty()),
+        sha: s(v, "head_sha").to_string(),
+        event: s(v, "event").to_string(),
+        status: status(v),
+        state: state(v),
+        actor: v.get("triggering_actor").or_else(|| v.get("actor")).and_then(|a| a.get("login")).and_then(Value::as_str).map(str::to_string),
+        prs: v
+            .get("pull_requests")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            // `base.repo.url` is the API's `…/repos/<owner>/<name>`.
+            .filter(|p| p.get("base").and_then(|b| b.get("repo")).map(|r| s(r, "url").to_ascii_lowercase().ends_with(&ours)).unwrap_or(false))
+            .filter_map(|p| p.get("number")?.as_u64().and_then(|n| u32::try_from(n).ok()))
+            .collect(),
+        created_at: time(s(v, "created_at")),
+        updated_at: time(s(v, "updated_at")),
+        started_at: time(s(v, "run_started_at")),
+        url: s(v, "html_url").to_string(),
+    })
+}
+
+/// A run as it is now, with its jobs (the latest attempt's) and their steps.
+pub fn run_detail(dir: &Path, web_url: Option<&str>, run_id: u64) -> Result<RunDetail> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    let base = format!("repos/{}/{}/actions/runs/{run_id}", r.owner, r.name);
+    let jobs_endpoint = format!("{base}/jobs?per_page=100");
+    let (run, jobs) = std::thread::scope(|sc| {
+        let jobs = sc.spawn(|| api(dir, &r, &jobs_endpoint));
+        (api(dir, &r, &base), jobs.join().unwrap_or_else(|_| Err(Failure::Other(tr!("gh 运行失败", "gh failed")))))
+    });
+    let run = parse_run(&json(&run.map_err(|f| anyhow!(f.to_string()))?)?, &r.owner, &r.name).ok_or_else(unreadable)?;
+    let jobs = parse_jobs(&json(&jobs.map_err(|f| anyhow!(f.to_string()))?)?).ok_or_else(unreadable)?;
+    Ok(RunDetail { run, jobs })
+}
+
+pub fn parse_jobs(v: &Value) -> Option<Vec<RunJob>> {
+    Some(
+        v.get("jobs")?
+            .as_array()?
+            .iter()
+            .filter_map(|j| {
+                Some(RunJob {
+                    id: id(j, "id")?,
+                    name: s(j, "name").to_string(),
+                    state: state(j),
+                    status: status(j),
+                    started_at: time(s(j, "started_at")),
+                    completed_at: time(s(j, "completed_at")),
+                    url: s(j, "html_url").to_string(),
+                    steps: j
+                        .get("steps")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|st| RunStep {
+                            number: id(st, "number").and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+                            name: s(st, "name").to_string(),
+                            state: state(st),
+                            started_at: time(s(st, "started_at")),
+                            completed_at: time(s(st, "completed_at")),
+                        })
+                        .collect(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The end of the failed step in a finished job's log (see [`cut_log`]).
+pub fn job_log(dir: &Path, web_url: Option<&str>, job: u64) -> Result<JobLog> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    let endpoint = format!("repos/{}/{}/actions/jobs/{job}/logs", r.owner, r.name);
+    let fetch = |escapes: bool| -> Result<git::FinishedBytes> {
+        let mut args = vec!["api"];
+        // Logs are full of colour codes; newer gh refuses to print them unless told to.
+        if escapes {
+            args.push("--allow-escape-sequences");
+        }
+        args.extend([endpoint.as_str(), "--hostname", r.host.as_str()]);
+        let child = match gh(dir, &args).spawn() {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!(Failure::NoGh.to_string()),
+            Err(e) => bail!(tr!("无法运行 gh：{e}", "Can't run gh: {e}")),
+        };
+        git::wait_for_bytes(child, LOG_TIMEOUT, Some(LOG_LIMIT))?.ok_or_else(|| anyhow!(tr!("gh 超时（{} 秒）", "gh timed out ({} s)", LOG_TIMEOUT.as_secs())))
+    };
+    let mut done = fetch(true)?;
+    // An older gh without the flag.
+    if !done.ok && done.stderr.contains("unknown flag") {
+        done = fetch(false)?;
+    }
+    // A cut read stops early and gh exits on the closed pipe: the part read is still good.
+    if !done.ok && !done.cut {
+        bail!(classify(done.code, &done.stderr).to_string());
+    }
+    let mut log = cut_log(&String::from_utf8_lossy(&done.stdout));
+    log.cut = done.cut;
+    Ok(log)
+}
+
+/// `2026-12-06T18:09:11.9972234Z text` → `text`.
+fn strip_time(line: &str) -> &str {
+    let b = line.as_bytes();
+    if b.len() > 20 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' {
+        // Bytes, not a str slice: the text after the time can start with any character.
+        if let Some(z) = b[..b.len().min(40)].windows(2).position(|w| w == b"Z ") {
+            return &line[z + 2..];
+        }
+    }
+    line
+}
+
+/// Colour and cursor codes out; tabs kept, other control characters dropped.
+fn strip_escapes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                // Parameters, then one final letter (or `~`).
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() || c == '~' {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c == '\t' || !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Where a step's own output starts: the runner opens each step with `##[group]Run …`.
+fn is_step_start(raw: &str) -> bool {
+    raw.starts_with("##[group]Run ")
+}
+
+/// The failed step out of a job's log: from the last step start before the first `##[error]` to
+/// the next step (or the job's clean-up), its last [`STEP_LINES`] lines. With no `##[error]`, the
+/// log's last [`TAIL_LINES`]. Timestamps, colours and the runner's markers come out.
+pub fn cut_log(text: &str) -> JobLog {
+    let raw: Vec<String> = text.trim_start_matches('\u{feff}').lines().map(|l| strip_escapes(strip_time(l.trim_end_matches('\r')))).collect();
+    let first_error = raw.iter().position(|l| l.starts_with("##[error]"));
+    let (start, end, step, keep) = match first_error {
+        Some(e) => {
+            let start = raw[..=e].iter().rposition(|l| is_step_start(l)).unwrap_or(0);
+            let end = raw[e + 1..].iter().position(|l| is_step_start(l) || l.starts_with("Post job cleanup.")).map_or(raw.len(), |i| e + 1 + i);
+            let step = raw[start].strip_prefix("##[group]").filter(|_| is_step_start(&raw[start])).map(str::to_string);
+            (start, end, step, STEP_LINES)
+        }
+        None => (0, raw.len(), None, TAIL_LINES),
+    };
+    let section: Vec<LogLine> = raw[start..end]
+        .iter()
+        .filter(|l| !l.starts_with("##[endgroup]"))
+        .map(|l| {
+            let (kind, text) = if let Some(t) = l.strip_prefix("##[error]") {
+                ("error", t)
+            } else if let Some(t) = l.strip_prefix("##[warning]") {
+                ("warning", t)
+            } else if let Some(t) = l.strip_prefix("##[group]") {
+                ("group", t)
+            } else {
+                ("plain", l.as_str())
+            };
+            // A minified bundle on one line would be megabytes.
+            LogLine { text: text.chars().take(2000).collect(), kind }
+        })
+        .collect();
+    let skipped = section.len().saturating_sub(keep);
+    JobLog { step, lines: section[skipped..].to_vec(), skipped, cut: false }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_issues_with_labels_and_linked_prs() {
+        let v = json!({"data": {"repository": {"hasIssuesEnabled": true, "issues": {"totalCount": 35, "nodes": [
+            {"number": 505, "title": "api 类型检查改成全量受检", "state": "OPEN", "stateReason": null, "url": "https://github.com/o/r/issues/505",
+             "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-02T00:00:00Z", "closedAt": null,
+             "author": {"login": "linjiejim"}, "assignees": {"nodes": [{"login": "a"}]},
+             "labels": {"nodes": [{"name": "area:api", "color": "1D76DB", "description": ""}, {"name": "P2", "color": "#zzzzzz"}]},
+             "milestone": null, "comments": {"totalCount": 3},
+             "closedByPullRequestsReferences": {"nodes": [{"number": 7, "title": "fix", "state": "MERGED", "isDraft": false, "url": "u"}]}},
+            {"number": 1, "title": "old", "state": "CLOSED", "stateReason": "NOT_PLANNED", "author": null, "labels": {"nodes": []}, "comments": {"totalCount": 0}}
+        ]}}}});
+        let list = parse_issues(&v).unwrap();
+        assert_eq!((list.state, list.total, list.items.len()), ("ok", 35, 2));
+        let i = &list.items[0];
+        assert_eq!((i.number, i.state, i.comments, i.assignees.as_slice()), (505, "open", 3, ["a".to_string()].as_slice()));
+        assert_eq!(i.labels[0].color.as_deref(), Some("1d76db"));
+        assert_eq!(i.labels[1].color, None, "only six hex digits reach a style");
+        assert_eq!((i.linked_prs[0].number, i.linked_prs[0].state), (7, "merged"));
+        assert_eq!((list.items[1].state, list.items[1].state_reason, list.items[1].author.as_str()), ("closed", Some("notPlanned"), "ghost"));
+
+        let off = json!({"data": {"repository": {"hasIssuesEnabled": false, "issues": {"totalCount": 0, "nodes": []}}}});
+        assert_eq!(parse_issues(&off).unwrap().state, "disabled");
+        assert!(parse_issues(&json!({"data": {"repository": null}})).is_none());
+    }
+
+    #[test]
+    fn parses_an_issue_with_comments() {
+        let v = json!({"data": {"repository": {"issue": {
+            "number": 9, "title": "t", "state": "OPEN", "body": "text", "comments": {"totalCount": 120}, "labels": {"nodes": []},
+            "thread": {"totalCount": 120, "nodes": [
+                {"author": {"login": "b"}, "body": "hidden", "createdAt": "2026-12-01T00:00:00Z", "url": "c1", "isMinimized": true},
+                {"author": {"login": "c"}, "body": "seen", "createdAt": "2026-12-02T00:00:00Z", "url": "c2", "isMinimized": false}
+            ]}
+        }}}});
+        let d = parse_issue_detail(&v).unwrap();
+        assert_eq!((d.body.as_str(), d.comments.len(), d.comments[0].body.as_str(), d.more_comments), ("text", 1, "seen", true));
+        assert_eq!(d.issue.comments, 120);
+    }
+
+    #[test]
+    fn parses_runs_and_jobs() {
+        let v = json!({"total_count": 470, "workflow_runs": [
+            {"id": 47683434004u64, "run_number": 88, "run_attempt": 2, "display_title": "E2E", "name": "E2E (full)", "workflow_id": 5,
+             "head_branch": "main", "head_sha": "abc", "event": "schedule", "status": "completed", "conclusion": "failure",
+             "actor": {"login": "x"}, "triggering_actor": {"login": "y"},
+             "pull_requests": [{"number": 134, "base": {"repo": {"url": "https://api.github.com/repos/O/R"}}}, {"number": 9, "base": {"repo": {"url": "https://api.github.com/repos/upstream/R"}}}],
+             "created_at": "2026-12-06T18:09:00Z", "updated_at": "2026-12-06T18:18:00Z", "run_started_at": "2026-12-06T18:09:00Z", "html_url": "https://github.com/o/r/actions/runs/1"},
+            {"id": 2, "status": "in_progress", "conclusion": null, "name": "CI", "event": "push", "head_branch": ""},
+            {"id": 3, "status": "completed", "conclusion": "timed_out"},
+            {"id": 4, "status": "waiting"},
+            {"no": "id"}
+        ]});
+        let runs = parse_runs(&v, "o", "r").unwrap();
+        assert_eq!((runs.total, runs.items.len()), (470, 4));
+        let r = &runs.items[0];
+        assert_eq!((r.number, r.attempt, r.state, r.status, r.actor.as_deref(), r.prs.as_slice()), (88, 2, "failure", "completed", Some("y"), [134].as_slice()), "another repository's pull request is left out");
+        assert_eq!((runs.items[1].state, runs.items[1].status, runs.items[1].branch.as_deref()), ("pending", "inProgress", None));
+        assert_eq!(runs.items[2].state, "failure");
+        assert_eq!(runs.items[3].status, "waiting");
+
+        let jobs = parse_jobs(&json!({"jobs": [{"id": 1, "name": "e2e (6)", "status": "completed", "conclusion": "failure", "html_url": "j",
+            "steps": [{"number": 7, "name": "Run node e2e/shard.mjs 6/6", "status": "completed", "conclusion": "failure"}, {"number": 8, "name": "Upload", "status": "completed", "conclusion": "skipped"}]}]}))
+        .unwrap();
+        assert_eq!((jobs[0].state, jobs[0].steps[0].state, jobs[0].steps[1].state), ("failure", "failure", "skipped"));
+    }
+
+    #[test]
+    fn cuts_the_failed_step_out_of_a_log() {
+        let mut log = String::from("\u{feff}2026-12-06T18:09:11.9972234Z Current runner version\n");
+        log.push_str("2026-12-06T18:09:12.0Z ##[group]Run npm ci\n2026-12-06T18:09:13.0Z added 300 packages\n2026-12-06T18:09:13.1Z ##[endgroup]\n");
+        log.push_str("2026-12-06T18:11:01.0Z ##[group]Run node e2e/shard.mjs 6/6\n2026-12-06T18:11:01.1Z \u{1b}[36;1mnode e2e/shard.mjs 6/6\u{1b}[0m\n2026-12-06T18:11:01.2Z ##[endgroup]\n");
+        for i in 0..200 {
+            log.push_str(&format!("2026-12-06T18:12:00.0Z test line {i}\n"));
+        }
+        log.push_str("2026-12-06T18:16:39.2Z ##[error]  1) [chromium] › e2e/pages.e2e.ts:6:3\n2026-12-06T18:16:40.0Z ##[warning]flaky\n");
+        log.push_str("2026-12-06T18:17:48.2Z ##[error]Process completed with exit code 1.\n2026-12-06T18:17:48.3Z ##[group]Run actions/upload-artifact@v7\n2026-12-06T18:17:48.4Z uploading\n2026-12-06T18:17:50.5Z Post job cleanup.\n");
+        let cut = cut_log(&log);
+        assert_eq!(cut.step.as_deref(), Some("Run node e2e/shard.mjs 6/6"));
+        assert_eq!(cut.lines.len(), STEP_LINES);
+        assert_eq!(cut.skipped, 205 - STEP_LINES, "the step's 2 header lines + 200 + 3 markers, without the endgroup");
+        let last = &cut.lines[STEP_LINES - 1];
+        assert_eq!((last.kind, last.text.as_str()), ("error", "Process completed with exit code 1."));
+        assert!(cut.lines.iter().any(|l| l.kind == "warning" && l.text == "flaky"));
+        assert!(!cut.lines.iter().any(|l| l.text.contains("uploading")), "the next step isn't part of it");
+
+        let short = cut_log("2026-12-06T18:11:01.0Z ##[group]Run make\n2026-12-06T18:11:01.1Z \u{1b}[31mboom\u{1b}[0m\n2026-12-06T18:11:02.0Z ##[error]exit 2\n");
+        assert_eq!(short.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Run make", "boom", "exit 2"]);
+        assert_eq!((short.lines[0].kind, short.skipped), ("group", 0));
+
+        let clean = cut_log(&(0..100).map(|i| format!("2026-12-06T18:11:01.0Z line {i}\n")).collect::<String>());
+        assert_eq!((clean.step, clean.lines.len(), clean.skipped, clean.lines[0].text.as_str()), (None, TAIL_LINES, 20, "line 20"));
+    }
+
+    #[test]
+    fn encodes_branch_names_for_a_query() {
+        assert_eq!(encode("main"), "main");
+        assert_eq!(encode("release/1.2"), "release/1.2");
+        assert_eq!(encode("a&b c#d+é"), "a%26b%20c%23d%2B%C3%A9");
+    }
+
+    #[test]
+    fn strips_times_and_escapes_only() {
+        assert_eq!(strip_time("2026-12-06T18:09:11.9972234Z hello world"), "hello world");
+        assert_eq!(strip_time("not a time Z here"), "not a time Z here");
+        assert_eq!(strip_time("2026-12-06T18:09:11.9Z ■■■■■■■■ 首页"), "■■■■■■■■ 首页", "a wide character across byte 40");
+        assert_eq!(strip_time("2026-12-06T18:09:11■■■■■■■■■■■■■■■■"), "2026-12-06T18:09:11■■■■■■■■■■■■■■■■");
+        assert_eq!(strip_escapes("\u{1b}[1;31mred\u{1b}[0m\tok\u{7}"), "red\tok");
+    }
+}

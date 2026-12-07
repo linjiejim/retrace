@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Search, SlidersHorizontal, Tag, X } from "lucide-react"
@@ -14,6 +14,8 @@ import { branchKey, branchOfTab, invalidateProject, isArchived, isRemovableBranc
 import { useDebounced } from "@/hooks/use-debounced"
 import { useProjectView } from "@/hooks/use-project-view"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
+import { useSection } from "@/hooks/use-section"
+import { Fit, FIT_MAX, useFitLevel } from "@/hooks/use-fit-level"
 import { IconButton } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -24,7 +26,8 @@ import { Tooltip } from "@/components/ui/tooltip"
 import { notify } from "@/components/ui/toast"
 import { PanelHeader } from "@/components/layout/LayoutView"
 import { ArchiveMenu } from "./ArchiveMenu"
-import { BranchPrBadge, PrMenu } from "./PullRequests"
+import { BranchPrBadge } from "./PullRequests"
+import { SectionList, SectionTabs, SectionTools, StateSwitch } from "./GitHubViews"
 import { Lanes, lanesWidth, ROW_H } from "./Lanes"
 
 type View = ReturnType<typeof useProjectView>
@@ -34,6 +37,11 @@ export function GraphPanel() {
   const collapsed = useStore(prefs, (s) => s.projectsCollapsed)
   const { projectId, overview, tab, trunk } = view
   const historyFile = useStore(ui, (s) => s.historyFile)
+  const section = useSection()
+  const ov = overview.data
+  // Issues, pull requests or Actions runs instead of the commits (a GitHub project only).
+  const gh = section !== "commits" && !!ov?.webUrl && !!projectId ? section : null
+  const lead = projectId && ov?.webUrl ? <SectionTabs projectId={projectId} overview={ov} section={section} /> : null
 
   return (
     <section className="flex h-full min-w-0 flex-col">
@@ -43,10 +51,21 @@ export function GraphPanel() {
             <PanelLeftOpen />
           </IconButton>
         )}
-        {overview.data ? <TabsBar view={view} /> : <span data-tauri-drag-region className="h-full flex-1" />}
-        {overview.data && <GraphTools view={view} />}
+        {!ov ? (
+          <span data-tauri-drag-region className="h-full flex-1" />
+        ) : gh ? (
+          <FitRow content={gh}>
+            {lead}
+            <StateSwitch projectId={projectId!} section={gh} />
+          </FitRow>
+        ) : (
+          <TabsBar view={view} lead={lead} />
+        )}
+        {ov && (gh ? <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} /> : <GraphTools view={view} />)}
       </PanelHeader>
-      {!projectId ? (
+      {gh && ov ? (
+        <SectionList projectId={projectId!} overview={ov} section={gh} />
+      ) : !projectId ? (
         <StateView kind="empty" title={t("Pick a project")} description={t("Choose one in the projects list, or add one first.")} />
       ) : overview.isError ? (
         <StateView kind="error" description={String(overview.error?.message ?? "")} onRetry={() => overview.refetch()} />
@@ -71,7 +90,7 @@ export function GraphPanel() {
  * already in the trunk, and branches without a worktree still in progress. The group holding the
  * shown tab displays its name.
  */
-function TabsBar({ view }: { view: View }) {
+function TabsBar({ view, lead }: { view: View; lead: React.ReactNode }) {
   const qc = useQueryClient()
   const { projectId, tabs, tab, trunk, overview } = view
   const open = (key: string) => ui.set((s) => ({ tabs: { ...s.tabs, [projectId!]: key }, selection: null, file: null, historyFile: null, focusMode: false }))
@@ -107,8 +126,7 @@ function TabsBar({ view }: { view: View }) {
   })
   const mergedBranchTab = branchTab && removableNames.has(branchTab.label) ? branchTab : null
   const listBranchTab = mergedBranchTab ? null : branchTab
-  const prTab = tab?.kind === "pr" ? tab : null
-  const pulls = view.pulls.data
+  const prTab = tabs.find((x) => x.kind === "pr") ?? null
 
   const unkeep = async (name: string) => {
     try {
@@ -119,8 +137,23 @@ function TabsBar({ view }: { view: View }) {
     }
   }
 
+  // Closing the pull request's tab; when it was the shown one, back to the main tree.
+  const closePr = () =>
+    ui.set((s) => {
+      const prTabs = { ...s.prTabs }
+      delete prTabs[projectId!]
+      if (!s.tabs[projectId!]?.startsWith("pr:")) return { prTabs }
+      const tabsOf = { ...s.tabs }
+      delete tabsOf[projectId!]
+      return { prTabs, tabs: tabsOf, selection: null, file: null, historyFile: null }
+    })
+
+  // What the row holds: when it changes, start again from the full form.
+  const content = [tabs.map((x) => x.key).join(), tab?.key, archived.length + removable.length, others.length, !!lead].join("|")
+
   return (
-    <div data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+    <FitRow content={content}>
+      {lead}
       {main.map((t) => (
         <MainTab key={t.key} tab={t} trunk={trunk} selected={t.key === tab?.key} onOpen={() => open(t.key)} />
       ))}
@@ -149,13 +182,41 @@ function TabsBar({ view }: { view: View }) {
           <GroupTrigger icon={<GitBranch />} label={t("Branches")} count={others.length} current={listBranchTab} trunk={trunk} />
         </BranchPicker>
       )}
-      {ov.webUrl && (
-        <PrMenu pulls={view.pulls} webUrl={ov.webUrl} trees={ov.trees} current={prTab?.prNumber ?? null} onOpen={openPullRequest}>
-          <GroupTrigger icon={<GitPullRequest />} label={t("PRs")} count={pulls?.state === "ok" ? pulls.items.length : null} current={prTab} trunk={trunk} />
-        </PrMenu>
-      )}
-      <span data-tauri-drag-region className="h-full min-w-2 flex-1" />
-    </div>
+      {prTab && <PrTab tab={prTab} selected={prTab.key === tab?.key} onOpen={() => open(prTab.key)} onClose={closePr} />}
+    </FitRow>
+  )
+}
+
+/** The title row of the graph area, simplified step by step until it fits (see `useFitLevel`). */
+function FitRow({ content, children }: { content: string; children: React.ReactNode }) {
+  const bar = useRef<HTMLDivElement>(null)
+  const fit = useFitLevel(bar, FIT_MAX, content)
+  return (
+    <Fit.Provider value={fit}>
+      <div ref={bar} data-tauri-drag-region className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+        {children}
+        <span data-tauri-drag-region className="h-full min-w-2 flex-1" />
+      </div>
+    </Fit.Provider>
+  )
+}
+
+/** The pull request opened from the PR section, as a tab of its own: its commits, and ✕ to put it away. */
+function PrTab({ tab, selected, onOpen, onClose }: { tab: Tab; selected: boolean; onOpen: () => void; onClose: () => void }) {
+  const fit = useContext(Fit)
+  const label = tab.pr ? `#${tab.prNumber} ${tab.pr.title}` : `#${tab.prNumber}`
+  return (
+    <span className={cn("inline-flex h-[26px] shrink-0 items-center rounded-sm text-small text-muted-foreground", selected && "bg-pressed font-medium text-foreground")}>
+      <Tooltip content={label} side="bottom" delayDuration={500}>
+        <button onClick={onOpen} className={cn("inline-flex h-full items-center gap-1.5 rounded-sm pl-2 pr-1 hover:bg-accent", selected && "hover:bg-pressed")}>
+          <GitPullRequest className="size-3.5 shrink-0" />
+          {fit < 5 ? <span className={cn("truncate", fit === 0 ? "max-w-[180px]" : fit === 1 ? "max-w-[120px]" : "max-w-[72px]")}>{label}</span> : <span className="font-mono">#{tab.prNumber}</span>}
+        </button>
+      </Tooltip>
+      <button aria-label={t("Close PR #{n}", { n: tab.prNumber ?? 0 })} onClick={onClose} className="mr-0.5 inline-flex size-5 items-center justify-center rounded-xs text-faint-foreground hover:bg-accent hover:text-foreground">
+        <X className="size-3" />
+      </button>
+    </span>
   )
 }
 
@@ -187,6 +248,7 @@ function BranchMeta({ status: b, trunk }: { status: BranchStatus; trunk: Trunk |
 }
 
 function MainTab({ tab, trunk, selected, onOpen }: { tab: Tab; trunk: Trunk | null; selected: boolean; onOpen: () => void }) {
+  const fit = useContext(Fit)
   const tip = tab.tree ? `${t("Main worktree")}\n${tildify(tab.tree.path)}` : t("Branch {name} (no worktree)", { name: tab.label })
   return (
     <Tooltip content={<span className="whitespace-pre-line">{tip}</span>} side="bottom" delayDuration={700}>
@@ -198,8 +260,8 @@ function MainTab({ tab, trunk, selected, onOpen }: { tab: Tab; trunk: Trunk | nu
         )}
       >
         <House className="size-3.5 shrink-0" />
-        <span className="@max-[420px]/header:hidden">{t("Main")}</span>
-        {tab.label !== trunk?.name && <span className="max-w-[140px] truncate font-normal text-faint-foreground @max-[560px]/header:hidden">{tab.label}</span>}
+        {fit < 2 && <span>{t("Main")}</span>}
+        {fit < 1 && tab.label !== trunk?.name && <span className="max-w-[140px] truncate font-normal text-faint-foreground">{tab.label}</span>}
         <TabBadges tab={tab} trunk={trunk} />
       </button>
     </Tooltip>
@@ -216,11 +278,14 @@ function GroupTrigger({
   className,
   ...rest
 }: React.ComponentProps<"button"> & { icon: React.ReactNode; label: string; count: number | null; current: Tab | null; trunk: Trunk | null }) {
-  return (
+  const fit = useContext(Fit)
+  const button = (
     <button
       {...rest}
+      aria-label={fit >= 2 ? (current ? `${label}: ${current.label}` : count !== null ? `${label} ${count}` : label) : undefined}
       className={cn(
-        "inline-flex h-[26px] min-w-0 shrink items-center gap-1.5 rounded-sm pl-2 pr-1.5 text-small text-muted-foreground hover:bg-accent data-[state=open]:bg-pressed [&>svg]:size-3.5 [&>svg]:shrink-0",
+        "inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm text-small text-muted-foreground hover:bg-accent data-[state=open]:bg-pressed [&>svg]:size-3.5 [&>svg]:shrink-0",
+        fit < 6 ? "pl-2 pr-1.5" : "px-1.5",
         current && "bg-pressed font-medium text-foreground",
         className,
       )}
@@ -228,17 +293,25 @@ function GroupTrigger({
       {icon}
       {current ? (
         <>
-          <span className="min-w-0 max-w-[180px] truncate">{current.label}</span>
-          <TabBadges tab={current} trunk={trunk} />
+          {fit < 5 && <span className={cn("truncate", fit === 0 ? "max-w-[180px]" : fit === 1 ? "max-w-[120px]" : "max-w-[72px]")}>{current.label}</span>}
+          {fit < 4 && <TabBadges tab={current} trunk={trunk} />}
         </>
       ) : (
         <>
-          <span className="@max-[520px]/header:hidden">{label}</span>
-          {count !== null && <span className="tabular text-faint-foreground">{count}</span>}
+          {fit < 2 && <span>{label}</span>}
+          {fit < 4 && count !== null && <span className="tabular text-faint-foreground">{count}</span>}
         </>
       )}
-      <ChevronDown />
+      {fit < 6 && <ChevronDown />}
     </button>
+  )
+  // Without its name the group says what it is on hover.
+  return fit >= 2 ? (
+    <Tooltip content={current ? `${label}: ${current.label}` : label} side="bottom" delayDuration={400}>
+      {button}
+    </Tooltip>
+  ) : (
+    button
   )
 }
 
