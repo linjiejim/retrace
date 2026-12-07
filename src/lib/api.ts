@@ -24,12 +24,19 @@ import type {
   PullRequests,
   PrDiscussion,
   RemoteImage,
+  Issues,
+  IssueDetail,
+  JobLog,
+  RunDetail,
+  WorkflowRuns,
   RepoChanged,
   Target,
   TreeStatus,
   TrunkCompare,
 } from "./types"
 import { t } from "./i18n"
+
+export type PrState = "open" | "merged" | "closed"
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
@@ -117,8 +124,20 @@ export const api = {
   /** `old`: the version the target is compared with (parent, HEAD, merge base). `null` when the file isn't there. */
   fileContent: (id: string, target: Target, path: string, side: "new" | "old", oldPath?: string | null) =>
     call<FileContent | null>("fileContent", { id, target, path, side, oldPath: oldPath ?? null }),
-  /** Open pull requests through the user's `gh`; the state says when it isn't available. */
-  pullRequests: (id: string) => call<PullRequests>("pullRequests", { id }),
+  /** Pull requests through the user's `gh` (open by default); the state says when it isn't available. */
+  pullRequests: (id: string, state: PrState = "open") => call<PullRequests>("pullRequests", { id, state }),
+  /** Who "me" is: the login gh uses on the project's host. */
+  githubViewer: (id: string) => call<string | null>("githubViewer", { id }),
+  /** The latest 100 issues in one state, most recently updated first. */
+  issues: (id: string, state: "open" | "closed") => call<Issues>("issues", { id, state }),
+  issue: (id: string, number: number) => call<IssueDetail>("issue", { id, number }),
+  /** The latest 100 workflow runs. */
+  workflowRuns: (id: string) => call<WorkflowRuns>("workflowRuns", { id }),
+  workflowRun: (id: string, run: number) => call<RunDetail>("workflowRun", { id, run }),
+  /** The trunk's latest 20 runs (no pull request runs): its red light. */
+  trunkRuns: (id: string) => call<WorkflowRuns>("trunkRuns", { id }),
+  /** The end of the failed step in a finished job's log. */
+  jobLog: (id: string, job: number) => call<JobLog>("jobLog", { id, job }),
   /** One pull request, with its description. */
   pullRequest: (id: string, number: number) => call<PullRequest>("pullRequest", { id, number }),
   /** Comments, reviews and line comments, read-only. */

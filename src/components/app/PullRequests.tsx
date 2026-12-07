@@ -1,20 +1,18 @@
 import { lazy, Suspense, useState } from "react"
-import type { UseQueryResult } from "@tanstack/react-query"
-import { Check as CheckMark, ChevronRight, CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, FolderGit2, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, RefreshCw, Search } from "lucide-react"
-import { openLink } from "@/lib/commands"
-import { checkTally, sortChecks } from "@/lib/github"
-import { ago, dateTime, duration, tildify } from "@/lib/display"
-import { prefs, useStore } from "@/lib/store"
-import type { Check, CheckState, PullRequest, PullRequests, Target, Worktree } from "@/lib/types"
+import { ChevronRight, CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react"
+import { openLink, showRun } from "@/lib/commands"
+import { actionsRun, checkTally, sortChecks } from "@/lib/github"
+import { ago, dateTime, duration } from "@/lib/display"
+import { prefs, ui, useStore } from "@/lib/store"
+import type { Check, CheckState, PullRequest, Target } from "@/lib/types"
 import { t, tp } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, IconButton } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Spinner } from "@/components/ui/spinner"
 import { Tooltip } from "@/components/ui/tooltip"
-import { useBranchPr } from "@/hooks/queries"
+import { useBranchPr, useOverview } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 
 import { DiscussionButton } from "./PrDiscussion"
@@ -29,14 +27,14 @@ function tallyText(checks: Check[]) {
 }
 
 /** One icon for the whole run: any failure, else anything still running, else passed. */
-function ChecksIcon({ checks, className }: { checks: Check[]; className?: string }) {
+export function ChecksIcon({ checks, className }: { checks: Check[]; className?: string }) {
   if (checks.length === 0) return null
   const { failed, pending } = checkTally(checks)
   const Icon = failed ? CircleX : pending ? CircleDashed : CircleCheck
   return <Icon aria-label={tallyText(checks)} className={cn("size-3.5 shrink-0", failed ? "text-destructive" : pending ? "text-warning" : "text-success", className)} />
 }
 
-const STATE_ICON: Record<CheckState, { icon: typeof CircleCheck; tone: string }> = {
+export const STATE_ICON: Record<CheckState, { icon: typeof CircleCheck; tone: string }> = {
   success: { icon: CircleCheck, tone: "text-success" },
   failure: { icon: CircleX, tone: "text-destructive" },
   cancelled: { icon: CircleX, tone: "text-faint-foreground" },
@@ -46,14 +44,19 @@ const STATE_ICON: Record<CheckState, { icon: typeof CircleCheck; tone: string }>
 }
 
 /** Read at render time, so the language in use applies. */
-const stateLabel = (state: CheckState) =>
+export const stateLabel = (state: CheckState) =>
   ({ success: t("Passed"), failure: t("Failed"), cancelled: t("Cancelled"), pending: t("Running"), skipped: t("Skipped"), neutral: t("Neutral") })[state]
 
 /** The checks' summary; opens the list of every check, each linking to its page. */
 export function ChecksSummary({ checks }: { checks: Check[] }) {
   const { failed, pending } = checkTally(checks)
+  const [open, setOpen] = useState(false)
+  // A check that is a run of this repository's Actions opens in the Actions section.
+  const projectId = useStore(ui, (s) => s.projectId)
+  const webUrl = useOverview(projectId).data?.webUrl
+  const runOf = (url: string) => (webUrl ? actionsRun(url, webUrl) : null)
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip content={tallyText(checks)}>
         <PopoverTrigger asChild>
           <button className={cn("-mx-0.5 inline-flex items-center gap-1 rounded-xs px-0.5 hover:bg-accent", failed ? "text-destructive" : pending ? "text-warning" : "text-success")}>
@@ -69,11 +72,19 @@ export function ChecksSummary({ checks }: { checks: Check[] }) {
             const s = STATE_ICON[c.state]
             const took = c.startedAt && c.completedAt ? duration(c.completedAt - c.startedAt) : null
             return (
-              <li key={`${c.workflow ?? ""}/${c.name}`}>
+              <li key={`${c.workflow ?? ""}/${c.name}`} className="flex items-center">
                 <button
                   disabled={!c.url}
-                  onClick={() => c.url && openLink(c.url)}
-                  className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body enabled:hover:bg-accent"
+                  onClick={() => {
+                    if (!c.url) return
+                    const run = runOf(c.url)
+                    if (run) {
+                      setOpen(false)
+                      return showRun(run)
+                    }
+                    openLink(c.url)
+                  }}
+                  className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-body enabled:hover:bg-accent"
                 >
                   <s.icon aria-label={stateLabel(c.state)} className={cn("size-4 shrink-0", s.tone)} />
                   <span className="min-w-0 flex-1 truncate">
@@ -81,8 +92,13 @@ export function ChecksSummary({ checks }: { checks: Check[] }) {
                     {c.name}
                   </span>
                   {took && <span className="shrink-0 text-caption tabular text-faint-foreground">{took}</span>}
-                  {c.url && <ExternalLink className="size-3.5 shrink-0 text-faint-foreground" />}
+                  {c.url && !runOf(c.url) && <ExternalLink className="size-3.5 shrink-0 text-faint-foreground" />}
                 </button>
+                {c.url && runOf(c.url) && (
+                  <IconButton label={t("Open on GitHub")} size="icon-sm" className="text-faint-foreground" onClick={() => openLink(c.url!)}>
+                    <ExternalLink />
+                  </IconButton>
+                )}
               </li>
             )
           })}
@@ -126,169 +142,13 @@ function Review({ pr }: { pr: PullRequest }) {
 }
 
 /** `owner:branch` for a fork's branch, the branch alone for ours. */
-const headLabel = (pr: PullRequest) => (pr.isCrossRepository && pr.headOwner ? `${pr.headOwner}:${pr.headRefName}` : pr.headRefName)
+export const headLabel = (pr: PullRequest) => (pr.isCrossRepository && pr.headOwner ? `${pr.headOwner}:${pr.headRefName}` : pr.headRefName)
 
-function Stat({ pr }: { pr: PullRequest }) {
+export function Stat({ pr }: { pr: PullRequest }) {
   return (
     <span className="tabular" aria-label={t("{a} lines added, {d} removed", { a: pr.additions, d: pr.deletions })}>
       <span className="text-success">+{pr.additions}</span> <span className="text-destructive">−{pr.deletions}</span>
     </span>
-  )
-}
-
-// ---------- the PR menu ----------
-
-/** The open pull requests, from the user's `gh`. `children` is the trigger. */
-export function PrMenu({
-  pulls,
-  webUrl,
-  trees,
-  current,
-  onOpen,
-  children,
-}: {
-  pulls: UseQueryResult<PullRequests>
-  webUrl: string
-  /** To mark pull requests whose branch is checked out here. */
-  trees: Worktree[]
-  current: number | null
-  onOpen: (n: number) => void
-  children: React.ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  const [q, setQ] = useState("")
-  const data = pulls.data
-  const items = data?.state === "ok" ? data.items : []
-  const query = q.trim().toLowerCase()
-  const list = query ? items.filter((p) => `#${p.number} ${p.title} ${p.headRefName} ${p.author}`.toLowerCase().includes(query)) : items
-
-  const retry = (
-    <Button size="sm" variant="secondary" className="mt-2" onClick={() => pulls.refetch()} loading={pulls.isFetching}>
-      <RefreshCw />
-      {t("Try again")}
-    </Button>
-  )
-  const note = (text: React.ReactNode, extra?: React.ReactNode) => (
-    <div className="px-3 py-3 text-small text-muted-foreground">
-      {text}
-      {extra}
-    </div>
-  )
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o)
-        if (o && pulls.isStale && !pulls.isFetching) void pulls.refetch()
-        if (!o) setQ("")
-      }}
-    >
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="w-[440px] p-0" align="start">
-        <div className="flex items-center gap-2 px-3 pb-1 pt-2.5 text-caption text-faint-foreground">
-          <span className="min-w-0 flex-1">{t("Open pull requests on GitHub")}</span>
-          {pulls.isFetching && data && <Spinner className="size-3.5" label={t("Refreshing")} />}
-        </div>
-        {items.length > 8 && (
-          <label className="mx-2 mb-1 flex h-7 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
-            <Search className="size-3.5" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter by title, number, branch or author")} className="w-full bg-transparent text-small text-foreground outline-none" />
-          </label>
-        )}
-        {!data ? (
-          pulls.isError ? (
-            note(pulls.error.message, retry)
-          ) : (
-            <div className="space-y-2 px-3 py-2">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="space-y-1.5">
-                  <Skeleton className="h-3.5 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              ))}
-            </div>
-          )
-        ) : data.state === "noGh" ? (
-          note(
-            <>
-              {t("Install the GitHub CLI to see pull requests here:")}
-              <code className="mt-1.5 block w-fit rounded-xs bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground">brew install gh</code>
-            </>,
-            retry,
-          )
-        ) : data.state === "noAuth" ? (
-          note(
-            <>
-              {t("Log in to the GitHub CLI in a terminal, then try again:")}
-              <code className="mt-1.5 block w-fit rounded-xs bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground">gh auth login</code>
-            </>,
-            retry,
-          )
-        ) : data.state !== "ok" ? (
-          note(<span className="text-destructive">{data.message ?? t("Couldn't read the pull requests")}</span>, retry)
-        ) : items.length === 0 ? (
-          note(t("No open pull requests"))
-        ) : list.length === 0 ? (
-          note(t("No matching pull requests"))
-        ) : (
-          <ul className="max-h-[50vh] overflow-y-auto px-1 pb-1">
-            {list.map((pr) => {
-              const tree = pr.isCrossRepository ? undefined : trees.find((w) => w.branch === pr.headRefName)
-              return (
-              <li key={pr.number}>
-                <button
-                  onClick={() => {
-                    onOpen(pr.number)
-                    setOpen(false)
-                  }}
-                  className={cn("flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent", pr.number === current && "bg-selected hover:bg-selected")}
-                >
-                  <PrStateIcon pr={pr} className="mt-0.5" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium">{pr.title}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-caption text-faint-foreground">
-                      <span className="shrink-0 font-mono">#{pr.number}</span>
-                      <span className="shrink-0">{pr.author}</span>
-                      <span className="min-w-0 truncate font-mono">
-                        {headLabel(pr)} → {pr.baseRefName}
-                      </span>
-                      {pr.updatedAt && <span className="shrink-0">{ago(pr.updatedAt)}</span>}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 flex shrink-0 items-center gap-1.5 text-caption">
-                    {tree && (
-                      <Tooltip content={t("Checked out in {path}", { path: tildify(tree.path) })}>
-                        <FolderGit2 aria-label={t("Checked out in {path}", { path: tildify(tree.path) })} className="size-3.5 shrink-0 text-muted-foreground" />
-                      </Tooltip>
-                    )}
-                    {pr.isDraft && <span className="text-faint-foreground">{t("Draft")}</span>}
-                    {pr.reviewDecision === "approved" && <span className="text-success">{t("Approved")}</span>}
-                    {pr.reviewDecision === "changesRequested" && <span className="text-warning">{t("Changes requested")}</span>}
-                    <ChecksIcon checks={pr.checks} />
-                    <Stat pr={pr} />
-                  </span>
-                  {pr.number === current && <CheckMark className="mt-0.5 size-4 shrink-0" />}
-                </button>
-              </li>
-              )
-            })}
-          </ul>
-        )}
-        <div className="border-t p-1">
-          <button
-            onClick={() => {
-              openLink(`${webUrl}/pulls`)
-              setOpen(false)
-            }}
-            className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-small text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <ExternalLink className="size-3.5" />
-            {t("See all on GitHub")}
-          </button>
-        </div>
-      </PopoverContent>
-    </Popover>
   )
 }
 

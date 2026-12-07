@@ -6,7 +6,7 @@ import { keyNav } from "./keys"
 import { t } from "./i18n"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
-import { prefs, selectionKey, ui, type Selection } from "./store"
+import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
 import type { Overview, Project } from "./types"
 import { checkForUpdates } from "./updater"
 import { invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
@@ -15,7 +15,86 @@ import { notify } from "@/components/ui/toast"
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function selectProject(id: string) {
-  ui.set({ projectId: id, selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false })
+  ui.set({ projectId: id, selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false, issue: null, run: null, prCursor: null, ghQuery: "", detailOpen: {} })
+}
+
+/** The current project has a GitHub remote, as far as its overview has been read. */
+function hasGitHub(): boolean {
+  const { projectId } = ui.get()
+  const ov = projectId ? queryClient.getQueryData<Overview>(["overview", projectId]) : undefined
+  return !ov || !!ov.webUrl
+}
+
+/** The section the graph area shows: a project without GitHub has only its commits. */
+export function currentSection(): Section {
+  const s = ui.get()
+  return s.section !== "commits" && !hasGitHub() ? "commits" : s.section
+}
+
+/** Whether a section has something picked to show in the detail. */
+export function picked(section: Section): boolean {
+  const s = ui.get()
+  if (section === "issues") return s.issue !== null
+  if (section === "actions") return s.run !== null
+  if (section === "prs") return isPrTab()
+  return true
+}
+
+/**
+ * Show a section of the graph area. Each one comes back with its detail open or closed as it was
+ * left. False when it can't be shown (a project without GitHub).
+ */
+export function showSection(section: Section): boolean {
+  const s = ui.get()
+  if (section !== "commits" && !hasGitHub()) {
+    notify.info(t("This project has no GitHub remote"))
+    return false
+  }
+  // What is on screen, not what was last chosen: a project without GitHub shows its commits.
+  const shown = currentSection()
+  if (shown === section && s.section === section) return true
+  ui.set({
+    section,
+    detailOpen: { ...s.detailOpen, [shown]: s.diffOpen },
+    diffOpen: shown === section ? s.diffOpen : !!s.detailOpen[section] && picked(section),
+    focusMode: false,
+    focusArea: "graph",
+    ghQuery: "",
+    prCursor: null,
+  })
+  return true
+}
+
+/** An issue's row was clicked: show it, or close it when it's already shown (like a commit's row). */
+export function pickIssue(n: number) {
+  const s = ui.get()
+  if (s.issue === n && s.diffOpen) return ui.set({ issue: null, diffOpen: false, focusMode: false })
+  ui.set({ issue: n, diffOpen: true, focusArea: "graph" })
+}
+
+export function pickRun(id: number) {
+  const s = ui.get()
+  if (s.run === id && s.diffOpen) return ui.set({ run: null, diffOpen: false, focusMode: false })
+  ui.set({ run: id, diffOpen: true, focusArea: "graph" })
+}
+
+/** A pull request's row in the PR section: open it as the PR tab (its card and files), or close it when shown. */
+export function pickPr(n: number) {
+  const s = ui.get()
+  // Back to the list for ↑ / ↓, like picking an issue or a commit.
+  ui.set({ prCursor: null, focusArea: "graph" })
+  if (s.projectId && s.tabs[s.projectId] === prKey(n) && s.diffOpen) return ui.set({ diffOpen: false, focusMode: false })
+  openPullRequest(n)
+}
+
+/** From an issue, a run or a check: the pull request in its section. */
+export function showPr(n: number) {
+  if (showSection("prs")) openPullRequest(n)
+}
+
+/** From a check: the run in the Actions section. */
+export function showRun(id: number) {
+  if (showSection("actions")) ui.set({ run: id, diffOpen: true })
 }
 
 /** A graph row was clicked: open its diff, or deselect it when its diff is already open. */
@@ -133,6 +212,11 @@ async function openOnGitHub() {
   }
 }
 
+/** Everything read from GitHub for a project, read again (job logs don't change). */
+export function refreshGitHub(id: string) {
+  for (const key of ["pulls", "pull", "issues", "issue", "runs", "run", "trunkRuns", "ghViewer"]) queryClient.invalidateQueries({ queryKey: [key, id] })
+}
+
 export async function addPaths(paths: string[]) {
   const added: Project[] = []
   const candidates = []
@@ -160,9 +244,8 @@ async function refresh() {
   const id = ui.get().projectId
   if (!id) return
   invalidateProject(queryClient, id, { git: true, trees: [] })
-  // Pull requests only refresh on request: gh goes over the network.
-  queryClient.invalidateQueries({ queryKey: ["pulls", id] })
-  queryClient.invalidateQueries({ queryKey: ["pull", id] })
+  // Pull requests, issues and runs only refresh on request: gh goes over the network.
+  refreshGitHub(id)
   const ov = queryClient.getQueryData<Overview>(["overview", id])
   if (!ov?.hasRemote || ui.get().fetching) return
   ui.set({ fetching: true })
@@ -185,12 +268,20 @@ export const commands = {
   openInTerminal: () => openCurrent("terminal"),
   openInEditor: () => openCurrent("editor"),
   openOnGitHub: () => void openOnGitHub(),
+  showCommits: () => showSection("commits"),
+  showIssues: () => showSection("issues"),
+  showPrs: () => showSection("prs"),
+  showActions: () => showSection("actions"),
   find: () => keyNav.focusSearch?.(),
   toggleProjects: () => prefs.set((p) => ({ projectsCollapsed: !p.projectsCollapsed })),
-  toggleDiff: () => (ui.get().diffOpen ? closeDiff() : ui.set({ diffOpen: true })),
+  // A GitHub section with nothing picked has no detail to show.
+  toggleDiff: () => (ui.get().diffOpen ? closeDiff() : picked(currentSection()) && ui.set({ diffOpen: true })),
   toggleFocus: () => {
     const s = ui.get()
-    if (s.projectId) ui.set({ focusMode: !s.focusMode, diffOpen: true })
+    if (!s.projectId) return
+    // Focus is on the detail: a GitHub section with nothing picked has none.
+    if (!s.focusMode && !picked(currentSection())) return
+    ui.set({ focusMode: !s.focusMode, diffOpen: true })
   },
   toggleSplit: () => prefs.set((p) => ({ diffStyle: p.diffStyle === "split" ? "unified" : "split" })),
   toggleWrap: () => prefs.set((p) => ({ wrap: !p.wrap })),

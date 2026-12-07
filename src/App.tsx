@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
-import { addPaths, closeDiff, openLink, run, selectProject } from "@/lib/commands"
+import { addPaths, closeDiff, currentSection, openLink, openPullRequest, run, selectProject } from "@/lib/commands"
 import { keyNav } from "@/lib/keys"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
@@ -10,6 +10,7 @@ import { scheduleUpdateChecks } from "@/lib/updater"
 import { releases, RELEASES_URL } from "@/lib/whats-new"
 import { invalidateProject, useOverview } from "@/hooks/queries"
 import { useDefaultSelection } from "@/hooks/use-project-view"
+import { useSection } from "@/hooks/use-section"
 import { LayoutView } from "@/components/layout/LayoutView"
 import { ProjectsPanel } from "@/components/app/ProjectsPanel"
 import { GraphPanel } from "@/components/app/GraphPanel"
@@ -90,6 +91,10 @@ export default function App() {
       ",": "settings",
       j: "toggleDiff",
       o: "addProject",
+      "1": "showCommits",
+      "2": "showIssues",
+      "3": "showPrs",
+      "4": "showActions",
     }
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
@@ -99,6 +104,8 @@ export default function App() {
         if (document.querySelector("[role=dialog], [data-radix-popper-content-wrapper]")) return
         if (s.focusMode) return ui.set({ focusMode: false })
         if (s.diffOpen) return closeDiff()
+        // The filter on screen: a GitHub section's, or the commits' (a hidden one stays as it is).
+        if (currentSection() !== "commits") return s.ghQuery ? ui.set({ ghQuery: "" }) : undefined
         if (s.query) return ui.set({ query: "" })
         return
       }
@@ -111,10 +118,48 @@ export default function App() {
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")
+      const section = currentSection()
+      // Issues and runs have no file list: ↑ / ↓ always step through the list itself.
+      const noFiles = section === "issues" || section === "actions"
       const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0
       if (dir) {
         e.preventDefault()
-        return s.focusArea === "changes" || s.focusMode ? keyNav.changes?.(dir) : keyNav.graph?.(dir)
+        return (s.focusArea === "changes" || s.focusMode) && !noFiles ? keyNav.changes?.(dir) : keyNav.graph?.(dir)
+      }
+      const open = e.key === "ArrowRight" || e.key === "Enter"
+      if (e.key === "Enter" && section !== "commits" && e.target instanceof HTMLElement) {
+        // Enter on a list row opens that row (a click would close it when it's already shown).
+        const row = e.target.closest<HTMLElement>("[data-row]")?.dataset.row
+        if (row) {
+          e.preventDefault()
+          const n = Number(row.slice(1))
+          if (row.startsWith("i")) return ui.set({ issue: n, diffOpen: true })
+          if (row.startsWith("r")) return ui.set({ run: n, diffOpen: true })
+          if (s.projectId && s.tabs[s.projectId] !== `pr:${n}`) {
+            openPullRequest(n)
+            return ui.set({ prCursor: null, focusArea: "graph" })
+          }
+        } else if (e.target.closest("button, a")) {
+          // Any other button or link: its own click.
+          return
+        }
+      }
+      // … and nothing to step into: → opens the detail.
+      if (open && noFiles) {
+        e.preventDefault()
+        if (section === "issues" ? s.issue !== null : s.run !== null) ui.set({ diffOpen: true })
+        return
+      }
+      // In the PR section ↑ / ↓ only move to a row; → opens it, then steps into its files like a commit.
+      if (open && section === "prs") {
+        const shown = s.projectId ? s.tabs[s.projectId] : undefined
+        if (s.prCursor !== null && shown !== `pr:${s.prCursor}`) {
+          e.preventDefault()
+          openPullRequest(s.prCursor)
+          return ui.set({ prCursor: null })
+        }
+        ui.set({ prCursor: null })
+        if (!shown?.startsWith("pr:")) return
       }
       if ((e.key === "ArrowRight" || e.key === "Enter") && s.focusArea === "graph") {
         e.preventDefault()
@@ -144,11 +189,19 @@ export default function App() {
     }
   }, [])
   // The diff closes like any hidden view: it keeps its place in the layout and gives up its space.
-  const hidden = useMemo(() => [...(collapsed ? (["projects"] as const) : []), ...(diffOpen ? [] : (["diff"] as const))], [collapsed, diffOpen])
+  // Issues and runs have no files, nor does the PR section before a pull request is opened.
+  const section = useSection()
+  const prOpen = useStore(ui, (s) => !!s.projectId && !!s.tabs[s.projectId]?.startsWith("pr:"))
+  const noChanges = section === "issues" || section === "actions" || (section === "prs" && !prOpen)
+  const hidden = useMemo(
+    () => [...(collapsed ? (["projects"] as const) : []), ...(diffOpen ? [] : (["diff"] as const)), ...(noChanges ? (["changes"] as const) : [])],
+    [collapsed, diffOpen, noChanges],
+  )
+  const focusHidden = useMemo(() => (noChanges ? (["changes"] as PanelId[]) : NONE), [noChanges])
 
   return (
     <div className="h-full overflow-hidden">
-      {focusMode ? <LayoutView layout={focusLayout} layoutKey="focusLayout" hidden={NONE} editable={false} render={render} /> : <LayoutView layout={layout} hidden={hidden} render={render} />}
+      {focusMode ? <LayoutView layout={focusLayout} layoutKey="focusLayout" hidden={focusHidden} editable={false} render={render} /> : <LayoutView layout={layout} hidden={hidden} render={render} />}
       <SettingsDialog open={settingsOpen} onOpenChange={(o) => ui.set({ settingsOpen: o })} onWhatsNew={notes.openAll} />
       <ReleaseNotesDialog {...notes.dialog} onMore={() => openLink(RELEASES_URL)} />
       {adding && <AddProjectsDialog state={adding} onClose={() => ui.set({ adding: null })} onAddPaths={addPaths} onAdded={selectProject} />}

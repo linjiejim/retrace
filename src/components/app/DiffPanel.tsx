@@ -22,6 +22,8 @@ import { STATUS_TONE } from "./ChangesPanel"
 import { RefPills } from "./GraphPanel"
 import { FilePreview, ImageCompare } from "./Preview"
 import { PrInfo, PrInfoSkeleton } from "./PullRequests"
+import { IssuePane, RunPane } from "./GitHubViews"
+import { useSection } from "@/hooks/use-section"
 
 // @pierre/diffs + Shiki are the heaviest part of the app: load them after first paint.
 const Pool = lazy(() => import("./DiffViews").then((m) => ({ default: m.Pool })))
@@ -29,10 +31,18 @@ const SingleDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.Si
 const ContinuousDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.ContinuousDiff })))
 
 /**
- * The area under the graph: the diff of the picked change, or (when the left view lists all files)
- * a preview of the picked file. A selected commit shows its message on top.
+ * The detail area: in the Issues and Actions sections the picked issue or run; otherwise the diff
+ * of the picked change, or (when the left view lists all files) a preview of the picked file. A
+ * selected commit shows its message on top, a pull request its card.
  */
 export function DiffPanel() {
+  const section = useSection()
+  if (section === "issues") return <IssuePane close={<CloseButton />} />
+  if (section === "actions") return <RunPane close={<CloseButton />} />
+  return <CodeDetail />
+}
+
+function CodeDetail() {
   const { projectId, tab, trunk, prError } = useProjectView()
   const selection = useStore(ui, (s) => s.selection)
   const mode = useStore(prefs, (s) => s.changesMode)

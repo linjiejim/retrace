@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arrange, checkTally, discussionCount, hunkTail, prNumber, prOfBranch, sortChecks } from "./github"
+import { actionsRun, arrange, checkTally, discussionCount, hunkTail, prNumber, prOfBranch, sortChecks } from "./github"
 import type { Check, CheckState, PrDiscussion, PrPost, PrThread, PullRequest } from "./types"
 
 describe("prNumber", () => {
@@ -78,5 +78,20 @@ describe("discussion", () => {
 
   it("keeps the end of the hunk, without its header", () => {
     expect(hunkTail("@@ -1,5 +1,5 @@\n a\n b\n-c\n+d\n e", 3)).toEqual(["-c", "+d", " e"])
+  })
+})
+
+describe("actionsRun", () => {
+  const web = "https://github.com/linjiejim/turnery"
+  it("reads this repository's runs from check links", () => {
+    expect(actionsRun(`${web}/actions/runs/47683434004/job/146189562763`, web)).toBe(47683434004)
+    expect(actionsRun(`${web}/actions/runs/12`, web)).toBe(12)
+    expect(actionsRun("https://github.com/LinJieJim/Turnery/actions/runs/7/job/1", web)).toBe(7)
+  })
+  it("leaves other repositories and other pages alone", () => {
+    expect(actionsRun("https://github.com/other/repo/actions/runs/12/job/3", web)).toBeNull()
+    expect(actionsRun(`${web}-fork/actions/runs/12`, web)).toBeNull()
+    expect(actionsRun("https://vercel.com/x/deployments/1", web)).toBeNull()
+    expect(actionsRun(`${web}/actions/runs/abc`, web)).toBeNull()
   })
 })

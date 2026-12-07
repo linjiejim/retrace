@@ -4,7 +4,8 @@ import type { Overview, PullRequest, Trunk } from "./types"
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
 
-const { clickFile, commands, openFile, openPullRequest, pickRow } = await import("./commands")
+const { clickFile, commands, currentSection, openFile, openPullRequest, pickIssue, pickPr, pickRow, refreshGitHub, showPr, showRun, showSection } = await import("./commands")
+const { queryClient } = await import("./query")
 const { branchOfTab, buildTabs, compareOf, prRemote } = await import("@/hooks/queries")
 const { ui } = await import("./store")
 const { targetOf } = await import("@/hooks/use-project-view")
@@ -17,7 +18,10 @@ const tab: Tab = {
   tree: { path: "/repo/linked", branch: "feature", head: "head", isMain: false, bare: false, locked: false, prunable: false },
 }
 
-beforeEach(() => ui.set(initial))
+beforeEach(() => {
+  ui.set(initial)
+  queryClient.clear()
+})
 afterAll(() => vi.unstubAllGlobals())
 
 describe("graph selection", () => {
@@ -169,5 +173,85 @@ describe("branch of a tab", () => {
     expect(prRemote({ remoteRef: "upstream/main" } as Trunk)).toBe("upstream")
     expect(prRemote({ remoteRef: null } as Trunk)).toBe("origin")
     expect(prRemote(null)).toBe("origin")
+  })
+})
+
+describe("GitHub sections", () => {
+  const github = (webUrl: string | null) => queryClient.setQueryData(["overview", "/repo"], { webUrl } as Overview)
+
+  it("brings each section back with its detail open or closed as it was left", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", selection: { kind: "commit", hash: "abc" }, diffOpen: true })
+
+    expect(showSection("issues")).toBe(true)
+    expect(ui.get()).toMatchObject({ section: "issues", diffOpen: false, focusArea: "graph" })
+    pickIssue(505)
+    expect(ui.get()).toMatchObject({ issue: 505, diffOpen: true })
+    pickIssue(505)
+    expect(ui.get()).toMatchObject({ issue: null, diffOpen: false })
+    pickIssue(504)
+
+    showSection("commits")
+    expect(ui.get()).toMatchObject({ section: "commits", diffOpen: true, selection: { kind: "commit", hash: "abc" } })
+    showSection("issues")
+    expect(ui.get()).toMatchObject({ section: "issues", diffOpen: true, issue: 504 })
+  })
+
+  it("shows only the commits of a project without GitHub, and leaves its diff alone", () => {
+    github(null)
+    ui.set({ projectId: "/repo", section: "issues", diffOpen: true })
+    expect(currentSection()).toBe("commits")
+
+    expect(showSection("commits")).toBe(true)
+    expect(ui.get().diffOpen).toBe(true)
+    expect(showSection("actions")).toBe(false)
+    showRun(12)
+    expect(ui.get()).toMatchObject({ run: null, diffOpen: true })
+    showPr(7)
+    expect(ui.get().prTabs).toEqual({})
+  })
+
+  it("opens a pull request in its section and closes it on a second click", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", prCursor: 3 })
+
+    showPr(7)
+    expect(ui.get()).toMatchObject({ section: "prs", tabs: { "/repo": "pr:7" }, diffOpen: true, prCursor: null })
+    pickPr(7)
+    expect(ui.get().diffOpen).toBe(false)
+    // Picked while stepping through its files: the keys go back to the list.
+    ui.set({ focusArea: "changes" })
+    pickPr(8)
+    expect(ui.get()).toMatchObject({ tabs: { "/repo": "pr:8" }, focusArea: "graph" })
+    showRun(99)
+    expect(ui.get()).toMatchObject({ section: "actions", run: 99, diffOpen: true })
+  })
+
+  it("has nothing to toggle open in a section with nothing picked", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", section: "actions", run: null })
+    commands.toggleDiff()
+    expect(ui.get().diffOpen).toBe(false)
+    ui.set({ run: 5 })
+    commands.toggleDiff()
+    expect(ui.get().diffOpen).toBe(true)
+  })
+
+  it("has no focus mode in a section with nothing picked", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", section: "prs", tabs: {} })
+    commands.toggleFocus()
+    expect(ui.get()).toMatchObject({ focusMode: false, diffOpen: false })
+    ui.set({ tabs: { "/repo": "pr:7" } })
+    commands.toggleFocus()
+    expect(ui.get()).toMatchObject({ focusMode: true, diffOpen: true })
+  })
+
+  it("reads pull requests again along with everything else from GitHub", () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries")
+    refreshGitHub("/repo")
+    const keys = spy.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])
+    expect(keys).toEqual(expect.arrayContaining(["pulls", "pull", "issues", "issue", "runs", "run", "trunkRuns"]))
+    spy.mockRestore()
   })
 })

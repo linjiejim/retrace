@@ -131,6 +131,11 @@ export async function installMenu(): Promise<() => void> {
       await Submenu.new({
         text: t("View"),
         items: [
+          await item("showCommits", "Commits", "CmdOrCtrl+1"),
+          await item("showIssues", "Issues", "CmdOrCtrl+2"),
+          await item("showPrs", "Pull Requests", "CmdOrCtrl+3"),
+          await item("showActions", "Actions", "CmdOrCtrl+4"),
+          await sep(),
           await check("toggleProjects", "Show Projects", "CmdOrCtrl+\\"),
           await check("toggleDiff", "Show Diff", "CmdOrCtrl+J"),
           await check("toggleFocus", "Focus: Changes and Diff Only (F)"),
