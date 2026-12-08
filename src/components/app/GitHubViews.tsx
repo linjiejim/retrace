@@ -2,13 +2,53 @@ import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from
 import { useIsFetching, useQueries } from "@tanstack/react-query"
 import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
 import { api } from "@/lib/api"
-import { activePrs, byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelFacets, ME, NOBODY, runTask, took, type Facets } from "@/lib/board"
+import {
+  activePrs,
+  byFrequency,
+  EMPTY_BOARD,
+  facetName,
+  failingOnTrunk,
+  filterIssues,
+  filterPrs,
+  filterRuns,
+  groupIssues,
+  groupingName,
+  groupKey,
+  groupPrs,
+  groupRuns,
+  isBuiltin,
+  isLabelFacet,
+  issueGroupings,
+  issueTask,
+  labelFacets,
+  labelScheme,
+  ME,
+  NOBODY,
+  prGroupings,
+  rowLabels,
+  runGroupings,
+  runTask,
+  shapeOf,
+  shapePatch,
+  shownOnce,
+  sortIssues,
+  sortPrs,
+  took,
+  unprefixed,
+  type Facets,
+  type GhSection,
+  type Group,
+  type LabelFacet,
+  type LabelGroup,
+  type ListShape,
+  type SavedView,
+} from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
 import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
 import { keyNav } from "@/lib/keys"
 import { DEFAULT_GITHUB_VIEW, prefs, ui, useStore, type GitHubView, type Section } from "@/lib/store"
-import type { CheckState, Issue, IssueDetail, Issues, JobLog, Label, Overview, PullRequest, PullRequests, RunJob, Target, WorkflowRun, WorkflowRuns } from "@/lib/types"
+import type { CheckState, Issue, IssueDetail, JobLog, Label, Overview, PullRequest, RunJob, Target, WorkflowRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button, IconButton } from "@/components/ui/button"
@@ -24,12 +64,13 @@ import { Spinner } from "@/components/ui/spinner"
 import { StateView } from "@/components/ui/state"
 import { Tooltip } from "@/components/ui/tooltip"
 import { PanelHeader } from "@/components/layout/LayoutView"
-import { useGithubViewer, useIssue, useIssues, useJobLog, useOverview, usePrList, usePullRequests, useRunDetail, useRuns, useTrunkRuns } from "@/hooks/queries"
+import { useBoard, useGithubViewer, useIssue, useIssues, useJobLog, useOverview, usePrList, usePullRequests, useRepoLabels, useRunDetail, useRuns, useTrunkRuns } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
-import { Fit } from "@/hooks/use-fit-level"
+import { Fit, useFitLevel } from "@/hooks/use-fit-level"
 import { inRepo } from "@/lib/github"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
 import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
+import { LabelGroupsDialog, ViewMenu } from "./ViewMenu"
 
 // The graph area's GitHub sections (issues, pull requests, Actions runs) and their details, which
 // show where a commit's diff does. Everything is read through the user's gh, read-only.
@@ -43,9 +84,13 @@ const repoName = (webUrl: string) => webUrl.replace(/^https:\/\/[^/]+\//, "")
 function useGitHubView(projectId: string | null) {
   const stored = useStore(prefs, (p) => (projectId ? p.github[projectId] : undefined))
   const view: GitHubView = { ...DEFAULT_GITHUB_VIEW, ...stored }
-  const setView = (patch: Partial<GitHubView>) => {
+  /** A change, or one worked out from the view as it is when applied (a toast's undo may come much later). */
+  const setView = (patch: Partial<GitHubView> | ((now: GitHubView) => Partial<GitHubView>)) => {
     if (!projectId) return
-    prefs.set((p) => ({ github: { ...p.github, [projectId]: { ...DEFAULT_GITHUB_VIEW, ...p.github[projectId], ...patch } } }))
+    prefs.set((p) => {
+      const now = { ...DEFAULT_GITHUB_VIEW, ...p.github[projectId] }
+      return { github: { ...p.github, [projectId]: { ...now, ...(typeof patch === "function" ? patch(now) : patch) } } }
+    })
   }
   return { view, setView }
 }
@@ -115,15 +160,16 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
 }
 
 /** First in a GitHub section's second row, before the facets: open / closed (and merged). Changing it reads GitHub again. */
-function StateSwitch({ projectId, section }: { projectId: string; section: Section }) {
+function StateSwitch({ projectId, section }: { projectId: string; section: GhSection }) {
   const { view, setView } = useGitHubView(projectId)
+  const setState = (state: string) => setView((now) => shapePatch(now, section, { ...shapeOf(now, section), state }))
   if (section === "issues")
     return (
       <Segmented
         size="sm"
         aria-label={t("State")}
         value={view.issueState}
-        onValueChange={(v) => setView({ issueState: v })}
+        onValueChange={setState}
         options={[
           { value: "open", label: t("Open") },
           { value: "closed", label: t("Closed") },
@@ -136,8 +182,8 @@ function StateSwitch({ projectId, section }: { projectId: string; section: Secti
         size="sm"
         aria-label={t("State")}
         value={view.prState}
-        // Done pull requests are read without checks: a checks filter would hide them all.
-        onValueChange={(v) => setView({ prState: v, ...(v !== "open" && view.prs.ci ? { prs: { ...view.prs, ci: undefined } } : {}) })}
+        // Done pull requests are read without checks: `shapePatch` drops a checks filter and grouping.
+        onValueChange={setState}
         options={[
           { value: "open", label: t("Open") },
           { value: "merged", label: t("Merged") },
@@ -190,8 +236,14 @@ export function SectionTools({ projectId, webUrl, section }: { projectId: string
 
 // ---------- a section's list ----------
 
-/** Below the title row in a GitHub section: the state and the facets, then the list; ↑ / ↓ step through it. */
-export function SectionList({ projectId, overview, section }: { projectId: string; overview: Overview; section: Exclude<Section, "commits"> }) {
+const NO_GROUPS: LabelGroup[] = []
+const NO_ITEMS: never[] = []
+
+/**
+ * Below the title row in a GitHub section: the view, the state and the facets, then the list,
+ * grouped when the view says so; ↑ / ↓ step through it.
+ */
+export function SectionList({ projectId, overview, section }: { projectId: string; overview: Overview; section: GhSection }) {
   const webUrl = overview.webUrl!
   const { view, setView } = useGitHubView(projectId)
   const query = useStore(ui, (s) => s.ghQuery)
@@ -206,31 +258,115 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   const prs = usePrList(projectId, view.prState, section === "prs")
   const runs = useRuns(projectId, section === "actions", section === "actions")
   const trunkRuns = useTrunkRuns(projectId, true)
+  const boardQ = useBoard()
+  const board = boardQ.data ?? EMPTY_BOARD
+  const groups = board.labelGroups[projectId] ?? NO_GROUPS
+  // The repository's labels: prefixes are counted over all of them, so the facets hold still.
+  const known = useRepoLabels(projectId, section !== "actions").data
+  const stored = shapeOf(view, section)
+  // Grouped by a label group deleted since: the list isn't grouped; the menu still says what's kept.
+  const shape = stored.group?.startsWith("group:") && !groups.some((g) => groupKey(g) === stored.group) ? { ...stored, group: null } : stored
+  const [editingGroups, setEditingGroups] = useState(false)
 
-  const issueList = useMemo(() => (issues.data?.state === "ok" ? filterIssues(issues.data.items, query, view.issues, viewer) : []), [issues.data, query, view.issues, viewer])
-  const prList = useMemo(() => (prs.data?.state === "ok" ? filterPrs(prs.data.items, query, view.prs, viewer) : []), [prs.data, query, view.prs, viewer])
-  const runList = useMemo(() => (runs.data?.state === "ok" ? filterRuns(runs.data.items, query, view.actions, viewer) : []), [runs.data, query, view.actions, viewer])
+  const issueItems = issues.data?.state === "ok" ? issues.data.items : NO_ITEMS
+  const prItems = prs.data?.state === "ok" ? prs.data.items : NO_ITEMS
+  const runItems = runs.data?.state === "ok" ? runs.data.items : NO_ITEMS
+  const labeled = section === "issues" ? issueItems : section === "prs" ? prItems : NO_ITEMS
+  const scheme = useMemo(() => labelScheme([...(known ?? []).map((l) => l.name), ...labeled.flatMap((i) => i.labels.map((l) => l.name))], groups), [known, labeled, groups])
+  // A label group no listed pull request carries says nothing about them: issues keep theirs, so
+  // their facets hold still; pull requests rarely carry the same labels.
+  const labelList = useMemo(() => {
+    const all = labelFacets(labeled, groups, known)
+    if (section !== "prs") return all
+    const carried = new Set(labeled.flatMap((p) => p.labels.map((l) => l.name)))
+    return all.filter((f) => !f.key.startsWith("group:") || f.labels.some((l) => carried.has(l.name)) || !!view.prs[f.key]?.length)
+  }, [labeled, groups, known, section, view.prs])
+
+  const issueList = useMemo(() => sortIssues(filterIssues(issueItems, query, view.issues, viewer, scheme), shape.sort), [issueItems, query, view.issues, viewer, scheme, shape.sort])
+  const prList = useMemo(() => sortPrs(filterPrs(prItems, query, view.prs, viewer, scheme), shape.sort), [prItems, query, view.prs, viewer, scheme, shape.sort])
+  const runList = useMemo(() => filterRuns(runItems, query, view.actions, viewer), [runItems, query, view.actions, viewer])
   const trunkName = overview.trunk?.name ?? null
   const red = useMemo(() => (trunkRuns.data?.state === "ok" ? failingOnTrunk(trunkRuns.data.items, trunkName) : []), [trunkRuns.data, trunkName])
 
-  const facets = section === "issues" ? view.issues : section === "prs" ? view.prs : view.actions
-  const setFacets = (v: Facets) => setView(section === "issues" ? { issues: v } : section === "prs" ? { prs: v } : { actions: v })
+  // Grouped as the view says; an item can be in several groups (an issue with two areas).
+  const issueGroups = useMemo(() => (section === "issues" ? groupIssues(issueList, shape.group, { viewer, scheme }) : null), [section, issueList, shape.group, viewer, scheme])
+  const prGroups = useMemo(() => (section === "prs" ? groupPrs(prList, shape.group, { viewer, scheme }) : null), [section, prList, shape.group, viewer, scheme])
+  const runGroups = useMemo(() => (section === "actions" ? groupRuns(runList, shape.group) : null), [section, runList, shape.group])
+  const foldedList = view.folded?.[section]
+  const folded = useMemo(() => new Set(foldedList ?? []), [foldedList])
+  const foldKey = (value: string) => `${shape.group}\n${value}`
+  const isFolded = (value: string) => folded.has(foldKey(value))
+  const toggleFold = (value: string) => {
+    const key = foldKey(value)
+    setView((now) => {
+      const list = now.folded?.[section] ?? []
+      return { folded: { ...now.folded, [section]: list.includes(key) ? list.filter((k) => k !== key) : [...list, key] } }
+    })
+  }
+  // The group's own labels are said by its header: the rows leave them out.
+  const hide = shape.group && isLabelFacet(shape.group) ? shape.group : null
+
+  const facets = view[section]
+  const setFacets = (v: Facets) => setView({ [section]: v })
   const clear = () => {
     ui.set({ ghQuery: "" })
     setFacets({})
   }
   const filtering = !!query.trim() || facetCount(facets) > 0
 
+  // ---- views ----
+  const pick = (v: SavedView) => {
+    setView((now) => shapePatch(now, section, v, v.id))
+    // A view offered in every project stays picked as projects change, until another is picked.
+    prefs.set((p) => {
+      const follow = { ...p.ghFollow }
+      if (v.project === null && !isBuiltin(v.id)) follow[section] = v.id
+      else delete follow[section]
+      return { ghFollow: follow }
+    })
+  }
+  const follow = useStore(prefs, (p) => p.ghFollow[section])
+  useEffect(() => {
+    if (!follow || shape.view === follow || !boardQ.isSuccess) return
+    const v = board.views.find((x) => x.id === follow && x.section === section && x.project === null)
+    if (v) setView((now) => shapePatch(now, section, v, v.id))
+    else
+      prefs.set((p) => {
+        const left = { ...p.ghFollow }
+        delete left[section]
+        return { ghFollow: left }
+      })
+  }, [projectId, section, follow, boardQ.isSuccess]) // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (v: ListShape): number | null => {
+    if (v.state !== shape.state) return null
+    if (section === "issues") return issues.data?.state === "ok" ? filterIssues(issueItems, "", v.facets, viewer, scheme).length : null
+    if (section === "prs") return prs.data?.state === "ok" ? filterPrs(prItems, "", v.facets, viewer, scheme).length : null
+    return runs.data?.state === "ok" ? filterRuns(runItems, "", v.facets, viewer).length : null
+  }
+  const offered = section === "issues" ? issueGroupings(issueItems, labelList) : section === "prs" ? prGroupings(view.prState, labelList) : runGroupings()
+  // The grouping kept, even when this list doesn't offer it (no item has such labels, a label group deleted).
+  const groupings = !stored.group || offered.some((g) => g.key === stored.group) ? offered : [...offered, { key: stored.group, label: groupingName(stored.group, groups) }]
+
   // ↑ / ↓ (j / k) step through the list as shown, like the commits; the detail follows when open.
+  // An item in two groups is stepped to where it shows first; folded groups are skipped.
   const prRow = prCursor ?? shownPr
+  const shownIssues = issueGroups ? shownOnce(issueGroups, isFolded) : issueList
+  const shownPrs = prGroups ? shownOnce(prGroups, isFolded) : prList
+  const shownRuns = runGroups ? shownOnce(runGroups, isFolded) : runList
+  // Where an item shows first: its row there places the label picker that L opens.
+  const firstGroup = (n: number): string | null => {
+    const list: Group<{ number: number }>[] | null = section === "issues" ? issueGroups : section === "prs" ? prGroups : null
+    return list?.find((g) => !isFolded(g.value) && g.items.some((it) => it.number === n))?.value ?? null
+  }
   // The row whose labels are being picked (L, or 「标签…」 in its menu), in this section of this
-  // project only: coming back to it doesn't open the picker again.
+  // project only: coming back to it doesn't open the picker again. In a grouped list, which of
+  // the item's rows.
   const at = `${projectId}|${section}`
-  const [picking, setPicking] = useState<{ at: string; n: number } | null>(null)
-  const labeling = picking?.at === at ? picking.n : null
+  const [picking, setPicking] = useState<{ at: string; n: number; group: string | null } | null>(null)
+  const labeling = picking?.at === at ? picking : null
   // Left by a shortcut or the menu bar, the picker went with its row without closing: forget it.
-  useEffect(() => setPicking(null), [at])
-  const setLabeling = (n: number | null) => setPicking(n === null ? null : { at, n })
+  useEffect(() => setPicking(null), [at, shape.group])
+  const setLabeling = (n: number | null, group: string | null) => setPicking(n === null ? null : { at, n, group })
   const labelKey = useRef<typeof keyNav.labels>(undefined)
   useEffect(() => () => void (keyNav.labels === labelKey.current && (keyNav.labels = undefined)), [])
   keyNav.labels = labelKey.current =
@@ -238,19 +374,27 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
       ? undefined
       : () => {
           // The row with the focus, else the one picked; only a row in the list as shown, the picker opens under it.
-          const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-row]")?.dataset.row : undefined
+          const row = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-row]") : null
+          const focused = row?.dataset.row
           const mine = focused?.startsWith(section === "issues" ? "i" : "p") ? Number(focused.slice(1)) : null
           const n = mine ?? (section === "issues" ? issue : prRow)
-          const shown = section === "issues" ? issueList.some((i) => i.number === n) : prList.some((p) => p.number === n)
-          if (n !== null && shown) setLabeling(n)
+          const shown = section === "issues" ? shownIssues.some((i) => i.number === n) : shownPrs.some((p) => p.number === n)
+          if (n !== null && shown) setLabeling(n, mine !== null ? (row?.dataset.group ?? null) : firstGroup(n))
         }
   const current = section === "issues" ? (issue !== null ? `i${issue}` : null) : section === "prs" ? (prRow !== null ? `p${prRow}` : null) : run !== null ? `r${run}` : null
-  const keys = section === "issues" ? issueList.map((i) => `i${i.number}`) : section === "prs" ? prList.map((p) => `p${p.number}`) : runList.map((r) => `r${r.id}`)
+  const keys = section === "issues" ? shownIssues.map((i) => `i${i.number}`) : section === "prs" ? shownPrs.map((p) => `p${p.number}`) : shownRuns.map((r) => `r${r.id}`)
   const nav = useRef<typeof keyNav.graph>(undefined)
+  // Which of an item's rows was clicked, when it is in several groups; null when stepped to.
+  const pickedIn = useRef<string | null>(null)
+  const open = (group: string | null, pick: () => void) => () => {
+    pickedIn.current = group
+    pick()
+  }
   // Gone with the list; only if no other view has taken the keys since.
   useEffect(() => () => void (keyNav.graph === nav.current && (keyNav.graph = undefined)), [])
   keyNav.graph = nav.current = (dir) => {
     if (!keys.length) return
+    pickedIn.current = null
     const at = current ? keys.indexOf(current) : -1
     const next = keys[at < 0 ? (dir > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, at + dir))]
     if (next === current) return
@@ -260,54 +404,89 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
     // Opening a pull request reads it and may fetch its commits: only on → / Enter.
     else ui.set({ prCursor: n })
   }
+  // Another view or grouping is another list: start at its top.
   useEffect(() => {
-    const row = current ? box.current?.querySelector<HTMLElement>(`[data-row="${current}"]`) : null
+    if (box.current) box.current.scrollTop = 0
+  }, [shape.view, shape.group])
+  useEffect(() => {
+    const rows = current ? [...(box.current?.querySelectorAll<HTMLElement>(`[data-row="${current}"]`) ?? [])] : []
+    // An item in two groups: the row clicked stays put; stepped to, its first row.
+    const row = rows.find((r) => pickedIn.current !== null && r.dataset.group === pickedIn.current) ?? rows[0]
     if (!row) return
     row.scrollIntoView({ block: "nearest" })
     // A row clicked before keeps focus: move it along, or its ring sits on the old row.
-    if (box.current?.contains(document.activeElement) && document.activeElement !== row) row.focus({ preventScroll: true })
+    if (box.current?.contains(document.activeElement) && !rows.some((r) => r === document.activeElement)) row.focus({ preventScroll: true })
   }, [current])
 
-  const facetList = withSetFacets(section === "issues" ? issueFacets(issues.data, viewer) : section === "prs" ? prFacets(prs.data, view.prState, viewer) : runFacets(runs.data, viewer), facets)
+  const facetList = withSetFacets(
+    section === "issues" ? issueFacets(issueItems, labelList, viewer) : section === "prs" ? prFacets(prItems, labelList, view.prState, viewer) : runFacets(runItems, viewer),
+    facets,
+  )
   const treeOf = (pr: PullRequest) => (pr.isCrossRepository ? null : (overview.trees.find((w) => w.branch === pr.headRefName)?.path ?? null))
+  const fold = { folded: isFolded, onFold: toggleFold }
+  // The row stays one line: when it doesn't fit, facets go into 「筛选」 one by one (measured, like
+  // the title row), then the view's name goes (its icon stays), and past that it is cut at its end.
+  const bar = useRef<HTMLDivElement>(null)
+  const barFit = useFitLevel(bar, 4, [projectId, section, shape.view, filtering, facetList.map((f) => `${f.key}=${(facets[f.key] ?? []).join(",")}`).join("&")].join("|"))
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b py-0.5 pl-3 pr-2">
-        {section !== "actions" && (
-          <>
-            <StateSwitch projectId={projectId} section={section} />
-            <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-          </>
-        )}
-        <FacetFilter facets={facetList} value={facets} onValueChange={setFacets} />
-      </FilterBar>
-      <div ref={box} className="min-h-0 flex-1 overflow-y-auto p-1">
+      <div ref={bar} className="shrink-0 overflow-hidden border-b">
+        <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 flex-nowrap gap-1.5 py-0.5 pl-3 pr-2 [&>*]:shrink-0">
+          <ViewMenu
+            projectId={projectId}
+            section={section}
+            viewer={viewer}
+            shape={stored}
+            groupings={groupings}
+            count={count}
+            onPick={pick}
+            onShape={(change) => setView((now) => shapePatch(now, section, { ...shapeOf(now, section), ...change }))}
+            onLabelGroups={section === "actions" ? undefined : () => setEditingGroups(true)}
+            compact={barFit >= 4}
+          />
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+          {section !== "actions" && (
+            <>
+              <StateSwitch projectId={projectId} section={section} />
+              <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+            </>
+          )}
+          <FacetFilter facets={facetList} value={facets} onValueChange={setFacets} max={Math.max(1, 4 - barFit)} />
+        </FilterBar>
+      </div>
+      {editingGroups && <LabelGroupsDialog projectId={projectId} onClose={() => setEditingGroups(false)} />}
+      {/* Grouped: a row scrolled to stops under its group's header, not behind it. */}
+      <div ref={box} className={cn("min-h-0 flex-1 overflow-y-auto p-1", shape.group && "scroll-pt-7")}>
         {section === "issues" && (
           <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear}>
-            <ul>
-              {issueList.map((i) => (
-                <li key={i.number}>
-                  <LabeledRow projectId={projectId} row={`i${i.number}`} item={i} labeling={labeling} onLabeling={setLabeling}>
-                    <IssueRow issue={i} current={issue === i.number} onOpen={() => pickIssue(i.number)} />
-                  </LabeledRow>
-                </li>
-              ))}
-            </ul>
+            <Grouped
+              groups={issueGroups}
+              items={issueList}
+              itemKey={(i) => i.number}
+              {...fold}
+              row={(i, group) => (
+                <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} labeling={labeling} onLabeling={setLabeling}>
+                  <IssueRow issue={i} labels={rowLabels(i.labels, scheme, hide)} current={issue === i.number} onOpen={open(group, () => pickIssue(i.number))} data-group={group ?? undefined} />
+                </LabeledRow>
+              )}
+            />
             {issues.data && issues.data.total > issues.data.items.length && <More shown={issues.data.items.length} total={issues.data.total} url={`${webUrl}/issues?q=${encodeURIComponent(`is:issue is:${view.issueState}`)}`} />}
           </ListState>
         )}
         {section === "prs" && (
           <ListState q={prs} data={prs.data} noun="prs" filtering={filtering} shown={prList.length} onClear={clear}>
-            <ul>
-              {prList.map((p) => (
-                <li key={p.number}>
-                  <LabeledRow projectId={projectId} row={`p${p.number}`} item={p} labeling={labeling} onLabeling={setLabeling}>
-                    <PrRow pr={p} current={prRow === p.number} tree={treeOf(p)} onOpen={() => pickPr(p.number)} />
-                  </LabeledRow>
-                </li>
-              ))}
-            </ul>
+            <Grouped
+              groups={prGroups}
+              items={prList}
+              itemKey={(p) => p.number}
+              {...fold}
+              row={(p, group) => (
+                <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} labeling={labeling} onLabeling={setLabeling}>
+                  <PrRow pr={p} labels={rowLabels(p.labels, scheme, hide)} current={prRow === p.number} tree={treeOf(p)} onOpen={open(group, () => pickPr(p.number))} data-group={group ?? undefined} />
+                </LabeledRow>
+              )}
+            />
             {view.prState !== "open" && prs.data?.state === "ok" && <More shown={prs.data.items.length} total={null} url={`${webUrl}/pulls?q=${encodeURIComponent(view.prState === "closed" ? "is:pr is:closed is:unmerged" : "is:pr is:merged")}`} />}
           </ListState>
         )}
@@ -322,19 +501,83 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
               </Callout>
             )}
             <ListState q={runs} data={runs.data} noun="runs" filtering={filtering} shown={runList.length} onClear={clear}>
-              <ul>
-                {runList.map((r) => (
-                  <li key={r.id}>
-                    <RunRow run={r} current={run === r.id} onOpen={() => pickRun(r.id)} />
-                  </li>
-                ))}
-              </ul>
+              <Grouped
+                groups={runGroups}
+                items={runList}
+                itemKey={(r) => r.id}
+                {...fold}
+                row={(r, group) => <RunRow run={r} grouped={group !== null} current={run === r.id} onOpen={open(group, () => pickRun(r.id))} data-group={group ?? undefined} />}
+              />
               {runs.data && runs.data.total > runs.data.items.length && <More shown={runs.data.items.length} total={runs.data.total} url={`${webUrl}/actions`} />}
             </ListState>
           </>
         )}
       </div>
     </div>
+  )
+}
+
+/** A list as is, or in groups under headers that fold; an item in two groups shows in both. */
+function Grouped<T>({
+  groups,
+  items,
+  itemKey,
+  row,
+  folded,
+  onFold,
+}: {
+  groups: Group<T>[] | null
+  items: T[]
+  itemKey: (it: T) => number
+  row: (it: T, group: string | null) => React.ReactNode
+  folded: (value: string) => boolean
+  onFold: (value: string) => void
+}) {
+  if (!groups)
+    return (
+      <ul>
+        {items.map((it) => (
+          <li key={itemKey(it)}>{row(it, null)}</li>
+        ))}
+      </ul>
+    )
+  return (
+    <>
+      {groups.map((g) => {
+        const closed = folded(g.value)
+        return (
+          <section key={g.value} aria-label={g.label}>
+            <GroupHeader group={g} folded={closed} onToggle={() => onFold(g.value)} />
+            {!closed && (
+              <ul>
+                {g.items.map((it) => (
+                  <li key={itemKey(it)}>{row(it, g.value)}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
+/** A group's header: stays at the top while its rows scroll under it (over the list's padding too); a click folds it. */
+function GroupHeader({ group, folded, onToggle }: { group: Group<unknown>; folded: boolean; onToggle: () => void }) {
+  return (
+    <h3 className="sticky -top-1 z-(--z-sticky) bg-background">
+      <button
+        aria-expanded={!folded}
+        onClick={onToggle}
+        className="flex h-7 w-full items-center gap-1.5 rounded-sm pl-4 pr-2 text-left text-small font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent"
+      >
+        <ChevronRight className={cn("size-3.5 shrink-0 text-faint-foreground transition-transform duration-(--duration-fast)", !folded && "rotate-90")} />
+        {/* design-allow: a label's own colour from GitHub, as data */}
+        {group.color && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `#${group.color}` }} />}
+        <span className="min-w-0 truncate">{group.label}</span>
+        <span className="shrink-0 tabular font-normal text-faint-foreground">{group.items.length}</span>
+      </button>
+    </h3>
   )
 }
 
@@ -348,28 +591,27 @@ function people(logins: string[], viewer: string | null) {
   return [...(viewer ? [{ value: ME, label: t("Me ({login})", { login: viewer }) }] : []), ...list.map((l) => person(l, viewer))]
 }
 
-function labelFacetList(items: { labels: Label[] }[]): Facet[] {
-  return labelFacets(items).map((f) => ({
+/** The label facets as filters; each but the plain 「标签」 one can also pick 「无」, none of its labels. */
+function labelFacetList(facets: LabelFacet[]): Facet[] {
+  return facets.map((f) => ({
     key: f.key,
-    label: f.prefix ?? (f.key === "label:priority" ? t("Priority") : t("Labels")),
+    label: facetName(f),
     kind: "multi" as const,
     // In the "area" facet, `area:api` reads "api".
-    options: f.labels.map((l) => ({ value: l.name, label: f.prefix ? l.name.slice(f.prefix.length).replace(/^\s*[:/]\s*/, "") : l.name })),
+    options: [...f.labels.map((l) => ({ value: l.name, label: f.prefix ? unprefixed(l.name) : l.name })), ...(f.key === "label:other" ? [] : [{ value: NOBODY, label: t("None") }])],
   }))
 }
 
-function issueFacets(data: Issues | undefined, viewer: string | null): Facet[] {
-  const items = data?.state === "ok" ? data.items : []
+function issueFacets(items: Issue[], labels: LabelFacet[], viewer: string | null): Facet[] {
   return [
-    ...labelFacetList(items),
+    ...labelFacetList(labels),
     { key: "assignee", label: t("Assignee"), kind: "single", options: [...people(items.flatMap((i) => i.assignees), viewer), { value: NOBODY, label: t("Nobody") }] },
     { key: "linked", label: t("Has a pull request"), kind: "boolean" },
     { key: "author", label: t("Author"), kind: "single", options: people(items.map((i) => i.author), viewer) },
   ]
 }
 
-function prFacets(data: PullRequests | undefined, state: GitHubView["prState"], viewer: string | null): Facet[] {
-  const items = data?.state === "ok" ? data.items : []
+function prFacets(items: PullRequest[], labels: LabelFacet[], state: GitHubView["prState"], viewer: string | null): Facet[] {
   return [
     {
       key: "review",
@@ -387,13 +629,12 @@ function prFacets(data: PullRequests | undefined, state: GitHubView["prState"], 
     ...(state === "open"
       ? [{ key: "ci", label: t("Checks"), kind: "single" as const, options: [{ value: "failing", label: t("Failing") }, { value: "running", label: t("Running") }, { value: "passing", label: t("Passing") }] }]
       : []),
-    ...labelFacetList(items),
+    ...labelFacetList(labels),
     { key: "author", label: t("Author"), kind: "single", options: people(items.map((p) => p.author), viewer) },
   ]
 }
 
-function runFacets(data: WorkflowRuns | undefined, viewer: string | null): Facet[] {
-  const items = data?.state === "ok" ? data.items : []
+function runFacets(items: WorkflowRun[], viewer: string | null): Facet[] {
   const one = (values: (string | null)[]) => byFrequency(values).map((v) => ({ value: v, label: v }))
   return [
     {
@@ -417,18 +658,19 @@ function runFacets(data: WorkflowRuns | undefined, viewer: string | null): Facet
 
 /**
  * A facet that is set always shows, even when the list no longer has its options (another state,
- * a label that's gone): nothing filters the list unseen.
+ * a label that's gone, a label group deleted): nothing filters the list unseen.
  */
 function withSetFacets(facets: Facet[], value: Facets): Facet[] {
+  const named = (v: string) => ({ value: v, label: v === NOBODY ? t("None") : v })
   const out = facets.map((f) => {
     const set = value[f.key] ?? []
     if (f.kind === "boolean" || !set.length) return f
     const missing = set.filter((v) => !f.options.some((o) => o.value === v))
-    return missing.length ? { ...f, options: [...f.options, ...missing.map((v) => ({ value: v, label: v }))] } : f
+    return missing.length ? { ...f, options: [...f.options, ...missing.map(named)] } : f
   })
   for (const [key, set] of Object.entries(value)) {
     if (!set?.length || out.some((f) => f.key === key)) continue
-    out.push({ key, label: key.startsWith("label:") ? key.slice(6) : key, kind: "multi", options: set.map((v) => ({ value: v, label: v })) })
+    out.push({ key, label: key.startsWith("label:") ? key.slice(6) : key.startsWith("group:") ? t("Labels") : key, kind: "multi", options: set.map(named) })
   }
   return out
 }
@@ -533,6 +775,7 @@ function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateRe
 function LabeledRow({
   projectId,
   row,
+  group,
   item,
   labeling,
   onLabeling,
@@ -540,21 +783,23 @@ function LabeledRow({
 }: {
   projectId: string
   row: string
+  /** The group the row is under, when the list is grouped (an item can be in several). */
+  group: string | null
   item: { number: number; labels: Label[]; url: string }
-  labeling: number | null
-  onLabeling: (n: number | null) => void
+  labeling: { n: number; group: string | null } | null
+  onLabeling: (n: number | null, group: string | null) => void
   children: React.ReactElement
 }) {
   // Picking 「标签…」: the menu mustn't take focus back to the row, the picker has it.
   const toPicker = useRef(false)
   const n = item.number
   // The row places the picker; found when it opens, so the row itself stays as it is.
-  const anchor = useMemo(() => ({ get current() { return document.querySelector<HTMLElement>(`[data-row="${row}"]`) } }), [row])
+  const anchor = useMemo(() => ({ get current() { return document.querySelector<HTMLElement>(`[data-row="${row}"]${group === null ? "" : `[data-group="${CSS.escape(group)}"]`}`) } }), [row, group])
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      {labeling === n && (
-        <LabelPicker projectId={projectId} number={n} labels={item.labels} open onOpenChange={(open) => onLabeling(open ? n : null)} anchor={anchor} onClosed={() => anchor.current?.focus()} />
+      {labeling?.n === n && labeling.group === group && (
+        <LabelPicker projectId={projectId} number={n} labels={item.labels} open onOpenChange={(open) => onLabeling(open ? n : null, group)} anchor={anchor} onClosed={() => anchor.current?.focus()} />
       )}
       <ContextMenuContent
         onCloseAutoFocus={(e) => {
@@ -566,7 +811,7 @@ function LabeledRow({
         <ContextMenuItem
           onSelect={() => {
             toPicker.current = true
-            onLabeling(n)
+            onLabeling(n, group)
           }}
         >
           <Tag />
@@ -653,7 +898,7 @@ function ListRow({
 /** What a menu trigger around a row hands it (its handlers, ref and state), passed on to the button. */
 type RowProps = Omit<React.ComponentProps<"button">, "onClick" | "className" | "title">
 
-function IssueRow({ issue: i, current, onOpen, ...rest }: RowProps & { issue: Issue; current: boolean; onOpen: () => void }) {
+function IssueRow({ issue: i, labels = i.labels, current, onOpen, ...rest }: RowProps & { issue: Issue; labels?: Label[]; current: boolean; onOpen: () => void }) {
   const prs = activePrs(i)
   return (
     <ListRow
@@ -669,7 +914,7 @@ function IssueRow({ issue: i, current, onOpen, ...rest }: RowProps & { issue: Is
           <span className="shrink-0 font-mono">#{i.number}</span>
           <span className="shrink-0">{i.author}</span>
           {i.milestone && <span className="min-w-0 truncate">· {i.milestone}</span>}
-          <RowLabels labels={i.labels} />
+          <RowLabels labels={labels} />
         </>
       }
       status={
@@ -693,7 +938,7 @@ function IssueRow({ issue: i, current, onOpen, ...rest }: RowProps & { issue: Is
   )
 }
 
-function PrRow({ pr, current, tree, onOpen, ...rest }: RowProps & { pr: PullRequest; current: boolean; tree: string | null; onOpen: () => void }) {
+function PrRow({ pr, labels = pr.labels, current, tree, onOpen, ...rest }: RowProps & { pr: PullRequest; labels?: Label[]; current: boolean; tree: string | null; onOpen: () => void }) {
   const when = pr.state === "merged" ? pr.mergedAt : pr.state === "closed" ? pr.closedAt : pr.updatedAt
   return (
     <ListRow
@@ -711,7 +956,7 @@ function PrRow({ pr, current, tree, onOpen, ...rest }: RowProps & { pr: PullRequ
           <span className="min-w-0 truncate font-mono">
             {headLabel(pr)} → {pr.baseRefName}
           </span>
-          <RowLabels labels={pr.labels} />
+          <RowLabels labels={labels} />
         </>
       }
       status={
@@ -741,10 +986,12 @@ function StateIcon({ state, className }: { state: CheckState; className?: string
 const runStatusLabel = (r: { status: WorkflowRun["status"]; state: CheckState }) =>
   r.status === "queued" ? t("Queued") : r.status === "waiting" ? t("Waiting") : stateLabel(r.state)
 
-function RunRow({ run: r, current, onOpen }: { run: WorkflowRun; current: boolean; onOpen: () => void }) {
+/** `grouped`: under its workflow's header, which names the workflow. */
+function RunRow({ run: r, grouped, current, onOpen, ...rest }: RowProps & { run: WorkflowRun; grouped?: boolean; current: boolean; onOpen: () => void }) {
   const secs = took(r.startedAt, r.status === "completed" ? r.updatedAt : null, r.status !== "completed")
   return (
     <ListRow
+      {...rest}
       id={`r${r.id}`}
       current={current}
       onOpen={onOpen}
@@ -754,7 +1001,7 @@ function RunRow({ run: r, current, onOpen }: { run: WorkflowRun; current: boolea
       meta={
         <>
           {/* Without a title of its own the run is named after its workflow, already on top. */}
-          {r.title && <span className="shrink-0 text-muted-foreground">{r.workflow}</span>}
+          {r.title && !grouped && <span className="shrink-0 text-muted-foreground">{r.workflow}</span>}
           <span className="shrink-0 font-mono">#{r.number}</span>
           {r.branch && <span className="min-w-0 truncate font-mono">{r.branch}</span>}
           <span className="shrink-0">{r.event}</span>

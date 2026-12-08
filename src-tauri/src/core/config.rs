@@ -11,6 +11,9 @@ pub struct Config {
     /// Folders in the projects list, in display order.
     pub groups: Vec<GroupEntry>,
     pub prefs: Prefs,
+    /// The GitHub sections' label groups and saved views. Its shape belongs to the frontend
+    /// (`lib/board.ts`), which reads it defensively; here it is only kept.
+    pub board: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

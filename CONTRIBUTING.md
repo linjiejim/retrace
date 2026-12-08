@@ -18,7 +18,7 @@ RETRACE_CONFIG_DIR=/tmp/retrace-dev cargo run --manifest-path src-tauri/Cargo.to
 pnpm dev                       # http://localhost:1420
 ```
 
-`RETRACE_CONFIG_DIR` keeps your real project list out of the way.
+`RETRACE_CONFIG_DIR` keeps your real project list out of the way. To run a second copy from another worktree, give both the same free port: `RETRACE_BRIDGE_PORT=5199` for the bridge and for `pnpm dev --port 1430`.
 
 ## Before you open a pull request
 

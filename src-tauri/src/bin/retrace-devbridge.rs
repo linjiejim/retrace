@@ -1,5 +1,6 @@
-//! Development only: serves `core::api::dispatch` over HTTP on 127.0.0.1:5198 so the UI can be
-//! worked on in a normal browser (`pnpm dev`, Vite proxies `/api`). Not part of the app bundle.
+//! Development only: serves `core::api::dispatch` over HTTP on 127.0.0.1:5198 (or
+//! `RETRACE_BRIDGE_PORT`, which Vite's proxy reads too) so the UI can be worked on in a normal
+//! browser (`pnpm dev`, Vite proxies `/api`). Not part of the app bundle.
 //!
 //! Requests must carry `X-Retrace: 1`; browsers can't add that header cross-site without a
 //! preflight, which this server never approves.
@@ -8,8 +9,10 @@ use tiny_http::{Header, Method, Response, Server};
 
 fn main() {
     let state = retrace_lib::core::State::load();
-    let server = Server::http("127.0.0.1:5198").expect("port 5198 is busy");
-    eprintln!("retrace-devbridge listening on http://127.0.0.1:5198 (config: {})", state.config_path.display());
+    // Another worktree's bridge may hold the usual port.
+    let port = std::env::var("RETRACE_BRIDGE_PORT").ok().and_then(|p| p.parse::<u16>().ok()).unwrap_or(5198);
+    let server = Server::http(("127.0.0.1", port)).unwrap_or_else(|_| panic!("port {port} is busy (RETRACE_BRIDGE_PORT picks another)"));
+    eprintln!("retrace-devbridge listening on http://127.0.0.1:{port} (config: {})", state.config_path.display());
     for mut request in server.incoming_requests() {
         let state = state.clone();
         std::thread::spawn(move || {

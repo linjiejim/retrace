@@ -1,9 +1,10 @@
-// The GitHub sections' logic, kept apart from the view: labels sorted into facets, the filters of
-// each section, and the text "Copy as task" puts on the clipboard.
+// The GitHub sections' logic, kept apart from the view: labels sorted into facets, the filters,
+// groups and order of each section, saved views, and the text "Copy as task" puts on the clipboard.
 
 import { dateTime, shortHash } from "./display"
 import { checkTally } from "./github"
 import { t } from "./i18n"
+import type { GitHubView } from "./store"
 import type { Issue, IssueDetail, JobLog, Label, PullRequest, RunDetail, WorkflowRun } from "./types"
 
 /** Selected values per facet key; empty or missing = not set (the kit's FacetValue). */
@@ -11,8 +12,10 @@ export type Facets = Record<string, string[] | undefined>
 
 /** "Me" in the person filters: the login gh uses. */
 export const ME = "@me"
-/** Nobody assigned. */
+/** Nobody assigned; in a label facet, none of its labels. */
 export const NOBODY = "@none"
+
+export type GhSection = "issues" | "prs" | "actions"
 
 // ---------- labels ----------
 
@@ -27,37 +30,115 @@ export function labelFacet(name: string, prefixes: Set<string>): string {
   return p && prefixes.has(p) ? `label:${p}` : "label:other"
 }
 
-export interface LabelFacet {
-  key: string
-  /** The prefix as written (`area`); null for priority and the rest, which get a translated name. */
-  prefix: string | null
-  labels: Label[]
+/**
+ * Labels that belong together, made for one project (who does it: `agent`, `human`; how far along:
+ * `doing`, `blocked`): a facet, a way to group the lists and a section of the label picker, each in
+ * the order given here.
+ */
+export interface LabelGroup {
+  id: string
+  name: string
+  labels: string[]
+}
+
+/** A label group's facet key. */
+export const groupKey = (g: { id: string }) => `group:${g.id}`
+/** Facets that hold labels: a label group's, priority, a prefix's, the rest. */
+export const isLabelFacet = (key: string) => key.startsWith("label:") || key.startsWith("group:")
+
+/** Which facet each of a project's labels belongs to. */
+export interface LabelScheme {
+  facetOf(name: string): string
+  groups: LabelGroup[]
 }
 
 /**
- * The labels on these items, sorted into facets: P0–P9 together, a prefix shared by two or more
- * labels together (`area:api`, `area:web`), the rest as plain labels. Prefixed groups come first
- * (in order of size), then priority, then the rest.
+ * The facets of these labels: a label group's labels are its own (the first group that has one);
+ * then P0–P9; then a prefix shared by two or more of the rest (`area:api`, `area:web`); then the rest.
  */
-export function labelFacets(items: { labels: Label[] }[]): LabelFacet[] {
-  const all = new Map<string, Label>()
-  for (const it of items) for (const l of it.labels) if (!all.has(l.name)) all.set(l.name, l)
+export function labelScheme(names: Iterable<string>, groups: LabelGroup[] = []): LabelScheme {
+  const grouped = new Map<string, string>()
+  for (const g of groups) for (const n of g.labels) if (!grouped.has(n)) grouped.set(n, groupKey(g))
   const counts = new Map<string, number>()
-  for (const name of all.keys()) {
+  for (const name of new Set(names)) {
+    if (grouped.has(name) || PRIORITY.test(name)) continue
     const p = PREFIX.exec(name)?.[1].toLowerCase()
-    if (p && !PRIORITY.test(name)) counts.set(p, (counts.get(p) ?? 0) + 1)
+    if (p) counts.set(p, (counts.get(p) ?? 0) + 1)
   }
   const prefixes = new Set([...counts].filter(([, n]) => n >= 2).map(([p]) => p))
-  const groups = new Map<string, LabelFacet>()
-  for (const l of all.values()) {
-    const key = labelFacet(l.name, prefixes)
-    const g = groups.get(key) ?? { key, prefix: key === "label:priority" || key === "label:other" ? null : (PREFIX.exec(l.name)?.[1] ?? null), labels: [] }
-    g.labels.push(l)
-    groups.set(key, g)
+  return { groups, facetOf: (name) => grouped.get(name) ?? labelFacet(name, prefixes) }
+}
+
+/** The scheme of the labels these items carry, with no label groups: for a list on its own. */
+const schemeOf = (items: { labels: Label[] }[]) => labelScheme(items.flatMap((i) => i.labels.map((l) => l.name)))
+
+export interface LabelFacet {
+  key: string
+  /** The prefix as written (`area`); null for the others. */
+  prefix: string | null
+  /** A label group's name; null for the others, which get a translated name. */
+  name: string | null
+  labels: Label[]
+}
+
+/** What a label facet is called: the group's name, the prefix, 「优先级」 or 「标签」. */
+export const facetName = (f: Pick<LabelFacet, "key" | "prefix" | "name">) => f.name ?? f.prefix ?? (f.key === "label:priority" ? t("Priority") : t("Labels"))
+
+/** `area:api` → `api` (in the area facet and group). */
+export const unprefixed = (name: string) => {
+  const p = PREFIX.exec(name)?.[1]
+  return p ? name.slice(p.length).replace(/^\s*[:/]\s*/, "") : name
+}
+
+const blank = (name: string): Label => ({ name, color: null, description: null })
+
+/**
+ * The labels on these items, sorted into facets: the project's label groups first, in their order
+ * (each with all its labels the repository has, so it doesn't change with the list), then prefixed
+ * groups (in order of size), then priority, then the rest. `known`: the repository's labels, when
+ * read; prefixes are counted over them too, so the facets don't change between open and closed.
+ */
+export function labelFacets(items: { labels: Label[] }[], groups: LabelGroup[] = [], known: Label[] = []): LabelFacet[] {
+  const present = new Map<string, Label>()
+  for (const it of items) for (const l of it.labels) if (!present.has(l.name)) present.set(l.name, l)
+  const repo = new Map(known.map((l) => [l.name, l]))
+  const scheme = labelScheme([...repo.keys(), ...present.keys()], groups)
+  const own: LabelFacet[] = []
+  for (const g of groups) {
+    const labels = g.labels
+      .filter((n) => scheme.facetOf(n) === groupKey(g) && (present.has(n) || repo.has(n) || !known.length))
+      .map((n) => present.get(n) ?? repo.get(n) ?? blank(n))
+    if (labels.length) own.push({ key: groupKey(g), prefix: null, name: g.name, labels })
   }
-  for (const g of groups.values()) g.labels.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  const rank = (g: LabelFacet) => (g.key === "label:priority" ? 1 : g.key === "label:other" ? 2 : 0)
-  return [...groups.values()].sort((a, b) => rank(a) - rank(b) || b.labels.length - a.labels.length || a.key.localeCompare(b.key))
+  const rest = new Map<string, LabelFacet>()
+  for (const l of present.values()) {
+    const key = scheme.facetOf(l.name)
+    if (key.startsWith("group:")) continue
+    const f = rest.get(key) ?? { key, prefix: key === "label:priority" || key === "label:other" ? null : (PREFIX.exec(l.name)?.[1] ?? null), name: null, labels: [] }
+    f.labels.push(l)
+    rest.set(key, f)
+  }
+  for (const f of rest.values()) f.labels.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+  const rank = (f: LabelFacet) => (f.key === "label:priority" ? 1 : f.key === "label:other" ? 2 : 0)
+  return [...own, ...[...rest.values()].sort((a, b) => rank(a) - rank(b) || b.labels.length - a.labels.length || a.key.localeCompare(b.key))]
+}
+
+/**
+ * A row's labels in the order worth reading: priority, then the label groups', the prefixed ones,
+ * the rest. `hide`: the facet the list is grouped by, already said by the group.
+ */
+export function rowLabels(labels: Label[], scheme: LabelScheme, hide: string | null = null): Label[] {
+  const rank = (name: string) => {
+    const key = scheme.facetOf(name)
+    if (key === "label:priority") return 0
+    if (key.startsWith("group:")) return 1 + scheme.groups.findIndex((g) => groupKey(g) === key)
+    return key === "label:other" ? 2000 : 1000
+  }
+  return labels
+    .filter((l) => scheme.facetOf(l.name) !== hide)
+    .map((l, i) => ({ l, i, r: rank(l.name) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map(({ l }) => l)
 }
 
 // ---------- the label picker ----------
@@ -74,11 +155,15 @@ export function labelChanges(before: string[], picked: string[]): { add: string[
   return { add: picked.filter((n) => !before.includes(n)), remove: before.filter((n) => !picked.includes(n)) }
 }
 
-/** Each set label facet must match one of its labels (or within a facet, and across facets). */
-function labelsMatch(labels: Label[], facets: Facets): boolean {
+/**
+ * Each set label facet must match one of its labels (or within a facet, and across facets);
+ * 「无」 (`@none`) matches an item with none of the facet's labels.
+ */
+function labelsMatch(labels: Label[], facets: Facets, scheme: LabelScheme): boolean {
   for (const [key, values] of Object.entries(facets)) {
-    if (!key.startsWith("label:") || !values?.length) continue
-    if (!labels.some((l) => values.includes(l.name))) return false
+    if (!isLabelFacet(key) || !values?.length) continue
+    const hit = labels.some((l) => values.includes(l.name)) || (values.includes(NOBODY) && !labels.some((l) => scheme.facetOf(l.name) === key))
+    if (!hit) return false
   }
   return true
 }
@@ -100,14 +185,14 @@ const isPerson = (value: string, login: string | null, viewer: string | null) =>
 /** Linked pull requests that count as someone on it: open or merged. */
 export const activePrs = (i: Issue) => i.linkedPrs.filter((p) => p.state !== "closed")
 
-export function filterIssues(items: Issue[], q: string, facets: Facets, viewer: string | null): Issue[] {
+export function filterIssues(items: Issue[], q: string, facets: Facets, viewer: string | null, scheme: LabelScheme = schemeOf(items)): Issue[] {
   const assignee = one(facets, "assignee")
   const author = one(facets, "author")
   const linked = one(facets, "linked")
   return items.filter(
     (i) =>
       matches(q, `#${i.number}`, i.title, i.author, i.milestone, ...i.labels.map((l) => l.name), ...i.assignees) &&
-      labelsMatch(i.labels, facets) &&
+      labelsMatch(i.labels, facets, scheme) &&
       (!assignee || (assignee === NOBODY ? i.assignees.length === 0 : i.assignees.some((a) => isPerson(assignee, a, viewer)))) &&
       (!author || isPerson(author, i.author, viewer)) &&
       (!linked || (linked === "1") === activePrs(i).length > 0),
@@ -125,14 +210,14 @@ export function ciState(pr: PullRequest): CiState | null {
   return failed ? "failing" : pending ? "running" : "passing"
 }
 
-export function filterPrs(items: PullRequest[], q: string, facets: Facets, viewer: string | null): PullRequest[] {
+export function filterPrs(items: PullRequest[], q: string, facets: Facets, viewer: string | null, scheme: LabelScheme = schemeOf(items)): PullRequest[] {
   const review = one(facets, "review")
   const ci = one(facets, "ci")
   const author = one(facets, "author")
   return items.filter(
     (p) =>
       matches(q, `#${p.number}`, p.title, p.author, p.headRefName, ...p.labels.map((l) => l.name)) &&
-      labelsMatch(p.labels, facets) &&
+      labelsMatch(p.labels, facets, scheme) &&
       (!author || isPerson(author, p.author, viewer)) &&
       (!ci || ciState(p) === ci) &&
       (!review ||
@@ -183,6 +268,332 @@ export function took(start: number | null, end: number | null, running: boolean,
   if (end) return Math.max(0, end - start)
   return running ? Math.max(0, now - start) : null
 }
+
+// ---------- grouping and order ----------
+
+/** A way to group a list: the key a view keeps, and its name in the menu. */
+export interface Grouping {
+  key: string
+  label: string
+}
+
+/** One group of a grouped list. An item can be in several (an issue with two areas is in both). */
+export interface Group<T> {
+  /** Stable within its grouping: a label's name, a login, `@none`… */
+  value: string
+  label: string
+  /** A label's colour from GitHub, for its dot. */
+  color: string | null
+  items: T[]
+}
+
+/** What grouping needs besides the items. */
+export interface GroupContext {
+  viewer: string | null
+  scheme: LabelScheme
+}
+
+/** Items by each of their values, in the order the values first occur. */
+function bucket<T>(items: T[], valuesOf: (it: T) => string[]): Map<string, T[]> {
+  const out = new Map<string, T[]>()
+  for (const it of items)
+    for (const v of new Set(valuesOf(it))) {
+      const list = out.get(v) ?? []
+      list.push(it)
+      out.set(v, list)
+    }
+  return out
+}
+
+type Order = "count" | "first" | ((a: string, b: string) => number)
+
+/** The groups in order: 「无」 always last; `first` (me) first; then `order`. */
+function arrange<T>(groups: Map<string, T[]>, order: Order, label: (v: string) => string, color: (v: string) => string | null = () => null, first: string | null = null): Group<T>[] {
+  const at = new Map([...groups.keys()].map((v, i) => [v, i]))
+  return [...groups]
+    .sort(
+      ([a, x], [b, y]) =>
+        Number(a === NOBODY) - Number(b === NOBODY) ||
+        Number(b === first) - Number(a === first) ||
+        (order === "first" ? at.get(a)! - at.get(b)! : order === "count" ? y.length - x.length || a.localeCompare(b, undefined, { numeric: true }) : order(a, b)),
+    )
+    .map(([value, items]) => ({ value, label: label(value), color: color(value), items }))
+}
+
+/** By where each value is in `list`; values not in it after, by name. */
+const listed = (list: string[]) => {
+  const at = new Map(list.map((v, i) => [v, i]))
+  return (a: string, b: string) => (at.get(a) ?? list.length) - (at.get(b) ?? list.length) || a.localeCompare(b, undefined, { numeric: true })
+}
+
+const priorityOf = (name: string) => Number(name.slice(1))
+
+/** Grouped by the labels of one label facet; an item without any of them goes to 「…：无」. */
+function byLabels<T extends { labels: Label[] }>(items: T[], key: string, scheme: LabelScheme): Group<T>[] {
+  const colors = new Map<string, string | null>()
+  const groups = bucket(items, (it) => {
+    const names = it.labels.filter((l) => scheme.facetOf(l.name) === key).map((l) => (colors.set(l.name, l.color), l.name))
+    return names.length ? names : [NOBODY]
+  })
+  const own = scheme.groups.find((g) => groupKey(g) === key)
+  const priority = key === "label:priority"
+  // A prefix as its labels write it (`Area:`), not as the key keeps it.
+  const name = own ? own.name : priority ? t("Priority") : ([...colors.keys()].map((n) => PREFIX.exec(n)?.[1]).find(Boolean) ?? key.slice("label:".length))
+  const order: Order = own ? listed(own.labels) : priority ? (a, b) => priorityOf(a) - priorityOf(b) : "count"
+  const prefixed = !own && !priority && key !== "label:other"
+  return arrange(groups, order, (v) => (v === NOBODY ? t("{name}: none", { name }) : prefixed ? unprefixed(v) : v), (v) => colors.get(v) ?? null)
+}
+
+const personLabel = (login: string, viewer: string | null) => (login === viewer ? t("Me ({login})", { login }) : login)
+
+/** Ways to group by labels: the label facets but the plain 「标签」 one. */
+const labelGroupings = (facets: LabelFacet[]): Grouping[] => facets.filter((f) => f.key !== "label:other").map((f) => ({ key: f.key, label: facetName(f) }))
+
+export function issueGroupings(items: Issue[], facets: LabelFacet[]): Grouping[] {
+  return [
+    ...labelGroupings(facets),
+    { key: "assignee", label: t("Assignee") },
+    { key: "linked", label: t("Has a pull request") },
+    // Only where milestones are used: none of the projects that asked for this does.
+    ...(items.some((i) => i.milestone) ? [{ key: "milestone", label: t("Milestone") }] : []),
+  ]
+}
+
+export function groupIssues(items: Issue[], key: string | null, ctx: GroupContext): Group<Issue>[] | null {
+  if (!key) return null
+  if (isLabelFacet(key)) return byLabels(items, key, ctx.scheme)
+  if (key === "assignee")
+    return arrange(
+      bucket(items, (i) => (i.assignees.length ? i.assignees : [NOBODY])),
+      "count",
+      (v) => (v === NOBODY ? t("Nobody") : personLabel(v, ctx.viewer)),
+      undefined,
+      ctx.viewer,
+    )
+  if (key === "linked") return arrange(bucket(items, (i) => [activePrs(i).length ? "1" : "0"]), listed(["1", "0"]), (v) => (v === "1" ? t("Has a pull request") : t("No pull request")))
+  if (key === "milestone") return arrange(bucket(items, (i) => [i.milestone ?? NOBODY]), "count", (v) => (v === NOBODY ? t("No milestone") : v))
+  return null
+}
+
+export function prGroupings(state: GitHubView["prState"], facets: LabelFacet[]): Grouping[] {
+  return [
+    { key: "review", label: t("Review") },
+    // Done pull requests are read without their checks.
+    ...(state === "open" ? [{ key: "ci", label: t("Checks") }] : []),
+    { key: "author", label: t("Author") },
+    ...labelGroupings(facets),
+  ]
+}
+
+const reviewOf = (p: PullRequest) => (p.isDraft ? "draft" : (p.reviewDecision ?? "none"))
+const REVIEW_LABEL: Record<string, () => string> = {
+  changesRequested: () => t("Changes requested"),
+  reviewRequired: () => t("Review required"),
+  approved: () => t("Approved"),
+  draft: () => t("Draft"),
+  none: () => t("No review required"),
+}
+const CI_LABEL: Record<string, () => string> = { failing: () => t("Failing"), running: () => t("Running"), passing: () => t("Passing"), none: () => t("No checks") }
+
+export function groupPrs(items: PullRequest[], key: string | null, ctx: GroupContext): Group<PullRequest>[] | null {
+  if (!key) return null
+  if (isLabelFacet(key)) return byLabels(items, key, ctx.scheme)
+  if (key === "review") return arrange(bucket(items, (p) => [reviewOf(p)]), listed(Object.keys(REVIEW_LABEL)), (v) => REVIEW_LABEL[v]?.() ?? v)
+  if (key === "ci") return arrange(bucket(items, (p) => [ciState(p) ?? "none"]), listed(Object.keys(CI_LABEL)), (v) => CI_LABEL[v]?.() ?? v)
+  if (key === "author") return arrange(bucket(items, (p) => [p.author]), "count", (v) => personLabel(v, ctx.viewer), undefined, ctx.viewer)
+  return null
+}
+
+export const runGroupings = (): Grouping[] => [{ key: "workflow", label: t("Workflow") }]
+
+const GROUPING_NAME: Record<string, () => string> = {
+  assignee: () => t("Assignee"),
+  linked: () => t("Has a pull request"),
+  milestone: () => t("Milestone"),
+  review: () => t("Review"),
+  ci: () => t("Checks"),
+  author: () => t("Author"),
+  workflow: () => t("Workflow"),
+}
+
+/** A grouping's name when the list doesn't offer it (none of its labels here, a label group deleted). */
+export function groupingName(key: string, groups: LabelGroup[]): string {
+  if (key === "label:priority") return t("Priority")
+  if (key.startsWith("label:")) return key.slice("label:".length)
+  if (key.startsWith("group:")) return groups.find((g) => groupKey(g) === key)?.name ?? t("A deleted label group")
+  return GROUPING_NAME[key]?.() ?? key
+}
+
+/** Runs by workflow, the one that ran last first. */
+export function groupRuns(items: WorkflowRun[], key: string | null): Group<WorkflowRun>[] | null {
+  if (key !== "workflow") return null
+  return arrange(bucket(items, (r) => [r.workflow]), "first", (v) => v)
+}
+
+/** The items as the groups show them, each once (where it first shows), without folded groups' items. */
+export function shownOnce<T>(groups: Group<T>[], folded: (value: string) => boolean): T[] {
+  const seen = new Set<T>()
+  for (const g of groups) if (!folded(g.value)) for (const it of g.items) seen.add(it)
+  return [...seen]
+}
+
+export type SortKey = "recent" | "created" | "priority"
+export const SORTS: SortKey[] = ["recent", "created", "priority"]
+
+/** The lowest P on an item (P0 first); none after all of them. */
+const priorityRank = (labels: Label[]) => Math.min(99, ...labels.filter((l) => PRIORITY.test(l.name)).map((l) => priorityOf(l.name)))
+
+/** The time on a pull request's row: merged, closed or updated. */
+export const prTime = (p: PullRequest) => (p.state === "merged" ? p.mergedAt : p.state === "closed" ? p.closedAt : p.updatedAt)
+
+/** Newest first by the row's own time, by when it was opened, or by priority (then newest). */
+function sortBy<T extends { labels: Label[]; createdAt: number | null }>(items: T[], sort: SortKey, recent: (it: T) => number | null): T[] {
+  const time = sort === "created" ? (it: T) => it.createdAt ?? 0 : (it: T) => recent(it) ?? 0
+  return [...items].sort((a, b) => (sort === "priority" ? priorityRank(a.labels) - priorityRank(b.labels) : 0) || time(b) - time(a))
+}
+
+export const sortIssues = (items: Issue[], sort: SortKey) => sortBy(items, sort, (i) => i.updatedAt)
+export const sortPrs = (items: PullRequest[], sort: SortKey) => sortBy(items, sort, prTime)
+
+// ---------- views ----------
+
+/** What a list shows: the state read from GitHub, the facets, how it's grouped and sorted. */
+export interface ListShape {
+  /** Issues: open / closed; PRs: open / merged / closed; Actions: always "". */
+  state: string
+  facets: Facets
+  group: string | null
+  sort: SortKey
+}
+
+/** A list shape with a name, kept in config.json. */
+export interface SavedView extends ListShape {
+  id: string
+  name: string
+  section: GhSection
+  /** The project it was made in; null: offered in every project. */
+  project: string | null
+}
+
+/** The GitHub sections' part of config.json: label groups per project, and saved views. */
+export interface Board {
+  labelGroups: Record<string, LabelGroup[]>
+  views: SavedView[]
+}
+
+export const EMPTY_BOARD: Board = { labelGroups: {}, views: [] }
+
+const SECTIONS: GhSection[] = ["issues", "prs", "actions"]
+const STATES: Record<GhSection, string[]> = { issues: ["open", "closed"], prs: ["open", "merged", "closed"], actions: [""] }
+
+/** Built-in views start with @: they're in every project, and can't be changed or deleted. */
+export const ALL_VIEW = "@all"
+export const isBuiltin = (id: string) => id.startsWith("@")
+
+/** The built-in views of a section (the ones about me only once gh says who that is). */
+export function builtinViews(section: GhSection, viewer: string | null): SavedView[] {
+  const view = (id: string, name: string, facets: Facets = {}): SavedView => ({ id, name, section, project: null, state: STATES[section][0], facets, group: null, sort: "recent" })
+  const mine = (list: SavedView[]) => (viewer ? list : [])
+  if (section === "issues") return [view(ALL_VIEW, t("All")), ...mine([view("@assigned", t("Assigned to me"), { assignee: [ME] })])]
+  if (section === "prs") return [view(ALL_VIEW, t("All")), ...mine([view("@review", t("Waiting for my review"), { review: ["requested"] }), view("@mine", t("Opened by me"), { author: [ME] })])]
+  return [view(ALL_VIEW, t("All"))]
+}
+
+/** A project's own saved views in a section, and every project's, in the order they were made. */
+export const savedViews = (board: Board, section: GhSection, project: string) => board.views.filter((v) => v.section === section && (v.project === null || v.project === project))
+
+const facetText = (f: Facets) =>
+  Object.entries(f)
+    .filter(([, v]) => v?.length)
+    .map(([k, v]) => `${k}=${[...v!].sort().join(",")}`)
+    .sort()
+    .join("&")
+
+/** Whether a shape filters or groups by label groups, which are a project's own. */
+export const usesLabelGroups = (s: ListShape) => !!s.group?.startsWith("group:") || Object.entries(s.facets).some(([k, v]) => k.startsWith("group:") && !!v?.length)
+
+/** Whether two shapes show the same list (the order values were picked in aside). */
+export const sameShape = (a: ListShape, b: ListShape) => a.state === b.state && (a.group ?? null) === (b.group ?? null) && a.sort === b.sort && facetText(a.facets) === facetText(b.facets)
+
+/** A section's list as the project's prefs have it, and the view it was last set from. */
+export function shapeOf(view: GitHubView, section: GhSection): ListShape & { view: string } {
+  const s = view.shape?.[section]
+  return {
+    view: s?.view ?? ALL_VIEW,
+    state: section === "issues" ? view.issueState : section === "prs" ? view.prState : "",
+    facets: view[section],
+    group: s?.group ?? null,
+    sort: s?.sort ?? "recent",
+  }
+}
+
+/** The prefs change that shows `shape` in a section; `from`: the view it comes from, when it does. */
+export function shapePatch(view: GitHubView, section: GhSection, shape: ListShape, from?: string): Partial<GitHubView> {
+  const state = section === "issues" ? { issueState: shape.state as GitHubView["issueState"] } : section === "prs" ? { prState: shape.state as GitHubView["prState"] } : {}
+  // Done pull requests are read without checks: filtering or grouping by them would say nothing.
+  const done = section === "prs" && shape.state !== "open"
+  const facets = done && shape.facets.ci ? { ...shape.facets, ci: undefined } : shape.facets
+  const group = done && shape.group === "ci" ? null : shape.group
+  const was = shapeOf(view, section)
+  return { ...state, [section]: facets, shape: { ...view.shape, [section]: { view: from ?? was.view, group, sort: shape.sort } } }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null)
+
+function readFacets(raw: unknown): Facets {
+  if (!isObject(raw)) return {}
+  const out: Facets = {}
+  for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string")
+  return out
+}
+
+/** config.json's board as the app can use it: anything malformed or unknown is left out. */
+export function readBoard(raw: unknown): Board {
+  const o = isObject(raw) ? raw : {}
+  const labelGroups: Record<string, LabelGroup[]> = {}
+  for (const [project, list] of Object.entries(isObject(o.labelGroups) ? o.labelGroups : {})) {
+    if (!Array.isArray(list)) continue
+    // A label is in one group only: the first.
+    const taken = new Set<string>()
+    const ids = new Set<string>()
+    const groups = list.flatMap((g): LabelGroup[] => {
+      const id = isObject(g) ? text(g.id, 64) : null
+      const name = isObject(g) ? text(g.name, 80) : null
+      if (!id || !name || ids.has(id)) return []
+      ids.add(id)
+      const raw: unknown[] = isObject(g) && Array.isArray(g.labels) ? g.labels : []
+      const labels = raw.filter((l): l is string => typeof l === "string" && !taken.has(l) && !!taken.add(l))
+      return [{ id, name, labels }]
+    })
+    if (groups.length) labelGroups[project] = groups
+  }
+  const ids = new Set<string>()
+  const views = (Array.isArray(o.views) ? o.views : []).flatMap((v): SavedView[] => {
+    if (!isObject(v)) return []
+    const id = text(v.id, 64)
+    const name = text(v.name, 80)
+    const section = SECTIONS.find((s) => s === v.section)
+    if (!id || isBuiltin(id) || !name || !section || ids.has(id)) return []
+    ids.add(id)
+    return [
+      {
+        id,
+        name,
+        section,
+        project: typeof v.project === "string" ? v.project : null,
+        state: STATES[section].find((s) => s === v.state) ?? STATES[section][0],
+        facets: readFacets(v.facets),
+        group: typeof v.group === "string" ? v.group : null,
+        sort: SORTS.find((s) => s === v.sort) ?? "recent",
+      },
+    ]
+  })
+  return { labelGroups, views }
+}
+
+/** A fresh id for a saved view or a label group. */
+export const newId = (prefix: "v" | "g") => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 // ---------- copy as task ----------
 

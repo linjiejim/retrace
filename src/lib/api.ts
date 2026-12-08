@@ -1,6 +1,7 @@
 // One door to the Rust core. Inside the app: Tauri `invoke("api")`. In a plain browser
 // (`pnpm dev` + `cargo run --bin retrace-devbridge`): the same commands over HTTP.
 
+import type { Board } from "./board"
 import type {
   AddResult,
   BranchStatus,
@@ -156,6 +157,9 @@ export const api = {
   /** Language of error messages from the backend. */
   setLanguage: (lang: "zh" | "en") => call<null>("setLanguage", { lang }),
   fetch: (id: string) => call<null>("fetch", { id }),
+  /** The GitHub sections' label groups and saved views, as config.json has them (see `readBoard`). */
+  board: () => call<unknown>("board"),
+  setBoard: (board: Board) => call<null>("setBoard", { board }),
   getPrefs: () => call<Prefs>("getPrefs"),
   setPrefs: (prefs: Prefs) => call<null>("setPrefs", prefs as unknown as Record<string, unknown>),
   open: (id: string, path: string, how: OpenWith) => call<null>("open", { id, path, with: how }),

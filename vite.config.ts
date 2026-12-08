@@ -23,8 +23,9 @@ export default defineConfig(() => ({
     host: host || false,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
-    // Browser-only development: the dev bridge (cargo run --bin retrace-devbridge) serves the same commands over HTTP.
-    proxy: { "/api": "http://127.0.0.1:5198" },
+    // Browser-only development: the dev bridge (cargo run --bin retrace-devbridge) serves the same commands over HTTP,
+    // on RETRACE_BRIDGE_PORT when another worktree's bridge has 5198.
+    proxy: { "/api": `http://127.0.0.1:${process.env.RETRACE_BRIDGE_PORT || 5198}` },
   },
   test: {
     environment: "node",
