@@ -35,13 +35,15 @@ export function useFitLevel(ref: RefObject<HTMLElement | null>, max: number, con
     let width = el.clientWidth
     const observer = new ResizeObserver(() => {
       const now = el.clientWidth
-      if (now === width) return
+      // The row as wide as before, but what is in it grew (a count arrived): check again.
+      if (now === width) return remeasure()
       // Wider: try the full form again; narrower: step on from where it is.
       if (now > width) setLevel(0)
       else remeasure()
       width = now
     })
     observer.observe(el)
+    for (const child of el.children) observer.observe(child)
     return () => observer.disconnect()
   }, [ref])
   return level

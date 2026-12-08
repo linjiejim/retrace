@@ -73,7 +73,7 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
   ]
   return (
     // The kit's underline tabs, so they read apart from the trees and branches (buttons) under them.
-    <div role="tablist" aria-label={t("What the area shows")} className="ml-1.5 flex h-full shrink-0 items-stretch gap-4">
+    <div role="tablist" data-tauri-drag-region aria-label={t("What the area shows")} className="ml-1.5 flex h-full shrink-0 items-stretch gap-4">
       {items.map((it) => {
         const on = it.id === section
         const failing = it.id === "actions" && red.length > 0
@@ -112,7 +112,7 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
   )
 }
 
-/** After the section tabs in a GitHub section: open / closed (and merged). Changing it reads GitHub again. */
+/** First in a GitHub section's second row, before the facets: open / closed (and merged). Changing it reads GitHub again. */
 function StateSwitch({ projectId, section }: { projectId: string; section: Section }) {
   const { view, setView } = useGitHubView(projectId)
   if (section === "issues")
@@ -188,7 +188,7 @@ export function SectionTools({ projectId, webUrl, section }: { projectId: string
 
 // ---------- a section's list ----------
 
-/** Below the title row in a GitHub section: the facets, then the list; ↑ / ↓ step through it. */
+/** Below the title row in a GitHub section: the state and the facets, then the list; ↑ / ↓ step through it. */
 export function SectionList({ projectId, overview, section }: { projectId: string; overview: Overview; section: Exclude<Section, "commits"> }) {
   const webUrl = overview.webUrl!
   const { view, setView } = useGitHubView(projectId)
@@ -250,7 +250,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b px-2 py-1">
+      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b px-2 py-0.5">
         {section !== "actions" && (
           <>
             <StateSwitch projectId={projectId} section={section} />
@@ -531,7 +531,7 @@ function RowLabels({ labels }: { labels: Label[] }) {
   if (!labels.length) return null
   const rest = labels.slice(ROW_LABELS)
   return (
-    <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden">
+    <span className="flex min-w-0 shrink-[2] items-center gap-1 overflow-hidden">
       {labels.slice(0, ROW_LABELS).map((l) => (
         <LabelChip key={l.name} label={l} compact />
       ))}
@@ -571,7 +571,7 @@ function ListRow({
   return (
     <button data-row={id} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
       <span className="mt-0.5 flex shrink-0">{icon}</span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 overflow-hidden">
         <span className="flex items-baseline gap-3">
           <span title={title} className="min-w-0 flex-1 truncate text-body font-medium leading-5">
             {title}

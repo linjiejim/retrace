@@ -54,7 +54,7 @@ export function GraphPanel() {
           </IconButton>
         )}
         {projectId && ov?.webUrl ? (
-          <FitRow content={section} max={SECTIONS_FIT_MAX} drag>
+          <FitRow content={`${projectId}|${section}`} max={SECTIONS_FIT_MAX} drag>
             <SectionTabs projectId={projectId} overview={ov} section={section} />
           </FitRow>
         ) : (
@@ -275,6 +275,8 @@ function MainTab({ tab, trunk, selected, onOpen }: { tab: Tab; trunk: Trunk | nu
     <Tooltip content={<span className="whitespace-pre-line">{tip}</span>} side="bottom" delayDuration={700}>
       <button
         onClick={onOpen}
+        // Down to its icon, it still says what it is.
+        aria-label={fit >= 2 ? t("Main") : undefined}
         className={cn(
           "inline-flex h-[26px] min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-2 text-small text-muted-foreground hover:bg-accent",
           selected && "bg-pressed font-medium text-foreground hover:bg-pressed",
@@ -496,7 +498,7 @@ function GraphTools({ view }: { view: View }) {
   keyNav.focusSearch = () => input.current?.select()
   return (
     <>
-      {/* Always open; narrower headers give the tabs room first. */}
+      {/* Always open; narrower headers give the sections room first. */}
       <div className="flex h-6 w-[200px] shrink-0 items-center gap-1 rounded-sm bg-background pl-2 pr-0.5 text-faint-foreground ring-1 ring-border focus-within:ring-ring @max-[640px]/header:w-[150px] @max-[480px]/header:w-[110px] @max-[380px]/header:w-[80px]">
         <Tooltip content={`${t("Filter commits")}  ⌘F`} side="bottom" delayDuration={700}>
           <label className="flex h-full min-w-0 flex-1 items-center gap-1.5">
