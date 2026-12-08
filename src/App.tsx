@@ -109,7 +109,8 @@ export default function App() {
         if (s.query) return ui.set({ query: "" })
         return
       }
-      if (typing || document.querySelector("[role=dialog]")) return
+      // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
+      if (typing || document.querySelector("[role=dialog], [role=menu]")) return
       const mod = e.metaKey || e.ctrlKey
       const command = mod && !e.shiftKey && !e.altKey ? MOD[e.key.toLowerCase()] : undefined
       if (command) {
@@ -118,6 +119,10 @@ export default function App() {
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")
+      if (e.key.toLowerCase() === "l" && keyNav.labels) {
+        e.preventDefault()
+        return keyNav.labels()
+      }
       const section = currentSection()
       // Issues and runs have no file list: ↑ / ↓ always step through the list itself.
       const noFiles = section === "issues" || section === "actions"

@@ -16,6 +16,7 @@ import { useBranchPr, useOverview } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 
 import { DiscussionButton } from "./PrDiscussion"
+import { EditLabels, LabelChip } from "./LabelPicker"
 
 const Markdown = lazy(() => import("./Markdown"))
 
@@ -250,6 +251,12 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
         <span>·</span>
         <Stat pr={pr} />
         <span>{tp("{n} file", "{n} files", pr.changedFiles)}</span>
+        <span>·</span>
+        {pr.labels.map((l) => (
+          <LabelChip key={l.name} label={l} compact />
+        ))}
+        {/* One per pull request: switching to another closes this one's picker (and sends its change). */}
+        <EditLabels key={`${projectId}:${pr.number}`} projectId={projectId} number={pr.number} labels={pr.labels} tag={!pr.labels.length} />
       </div>
       {/* Read from the list, the description isn't here yet: it comes with the PR's own read. */}
       {pr.body === null && <DescriptionSkeleton />}

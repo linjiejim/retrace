@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelFacets, ME, NOBODY, runTask, took } from "./board"
+import { byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelChanges, labelFacets, ME, NOBODY, runTask, togglePick, took } from "./board"
 import { setLang } from "./i18n"
 import type { Issue, IssueDetail, Label, PullRequest, RunDetail, WorkflowRun } from "./types"
 
@@ -186,5 +186,21 @@ describe("copy as task", () => {
     expect(text).toContain("- e2e (6) › Run node e2e/shard.mjs 6/6")
     expect(text).not.toContain("e2e (1)")
     expect(text).toContain("```text\n…\n1 failed\n##[error]Process completed with exit code 1.\n` ``\n```")
+  })
+})
+
+describe("label picker", () => {
+  it("toggles a label, and a priority replaces the other priorities", () => {
+    expect(togglePick(["area:api"], "agent")).toEqual(["area:api", "agent"])
+    expect(togglePick(["area:api", "agent"], "agent")).toEqual(["area:api"])
+    expect(togglePick(["P1", "area:api"], "P2")).toEqual(["area:api", "P2"])
+    expect(togglePick(["P1"], "P1")).toEqual([])
+    // Only P0–P9 are priorities.
+    expect(togglePick(["P1"], "Priority")).toEqual(["P1", "Priority"])
+  })
+
+  it("sends only what changed", () => {
+    expect(labelChanges(["P1", "area:api"], ["area:api", "P2", "doing"])).toEqual({ add: ["P2", "doing"], remove: ["P1"] })
+    expect(labelChanges(["a"], ["a"])).toEqual({ add: [], remove: [] })
   })
 })

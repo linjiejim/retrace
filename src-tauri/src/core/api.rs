@@ -391,6 +391,24 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             let (dir, web) = github_of(state, &id)?;
             json!(board::issue(&dir, web.as_deref(), number)?)
         }
+        "repoLabels" => {
+            let Id { id } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::repo_labels(&dir, web.as_deref())?)
+        }
+        "setLabels" => {
+            // The one write to GitHub: an issue's or a pull request's labels, as the user picked them.
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                number: u32,
+                add: Vec<String>,
+                remove: Vec<String>,
+            }
+            let A { id, number, add, remove } = args(a)?;
+            let (dir, web) = github_of(state, &id)?;
+            json!(board::set_labels(&dir, web.as_deref(), number, &add, &remove)?)
+        }
         "workflowRuns" => {
             let Id { id } = args(a)?;
             let (dir, web) = github_of(state, &id)?;

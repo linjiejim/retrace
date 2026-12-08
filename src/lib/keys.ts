@@ -5,4 +5,6 @@ export const keyNav: {
   /** → from the graph: open the first file of the selected item. */
   enterChanges?: () => void
   focusSearch?: () => void
+  /** L in the Issues or PR section: the labels of the item picked in the list. */
+  labels?: () => void
 } = {}
