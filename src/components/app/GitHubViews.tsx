@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button, IconButton } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { CopyButton } from "@/components/ui/copy-button"
 import { DetailList } from "@/components/ui/drawer"
 import { FacetFilter, facetCount, type Facet } from "@/components/ui/facet-filter"
@@ -223,16 +223,22 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   // ↑ / ↓ (j / k) step through the list as shown, like the commits; the detail follows when open.
   const prRow = prCursor ?? shownPr
-  // The row whose labels are being picked (L, or 「标签…」 in its menu).
-  const [labeling, setLabeling] = useState<number | null>(null)
+  // The row whose labels are being picked (L, or 「标签…」 in its menu), in this section of this
+  // project only: coming back to it doesn't open the picker again.
+  const at = `${projectId}|${section}`
+  const [picking, setPicking] = useState<{ at: string; n: number } | null>(null)
+  const labeling = picking?.at === at ? picking.n : null
+  const setLabeling = (n: number | null) => setPicking(n === null ? null : { at, n })
   const labelKey = useRef<typeof keyNav.labels>(undefined)
   useEffect(() => () => void (keyNav.labels === labelKey.current && (keyNav.labels = undefined)), [])
   keyNav.labels = labelKey.current =
     section === "actions"
       ? undefined
       : () => {
-          // Only a row in the list as shown: the picker opens under it.
-          const n = section === "issues" ? issue : prRow
+          // The row with the focus, else the one picked; only a row in the list as shown, the picker opens under it.
+          const focused = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>("[data-row]")?.dataset.row : undefined
+          const mine = focused?.startsWith(section === "issues" ? "i" : "p") ? Number(focused.slice(1)) : null
+          const n = mine ?? (section === "issues" ? issue : prRow)
           const shown = section === "issues" ? issueList.some((i) => i.number === n) : prList.some((p) => p.number === n)
           if (n !== null && shown) setLabeling(n)
         }
@@ -563,7 +569,6 @@ function LabeledRow({
         >
           <Tag />
           {t("Labels…")}
-          <ContextMenuShortcut>L</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openLink(item.url)}>
           <ExternalLink />
@@ -926,7 +931,7 @@ export function IssuePane({ close }: { close: React.ReactNode }) {
               {issue.title} <span className="font-normal text-faint-foreground">#{issue.number}</span>
             </h2>
           )}
-          {issue && projectId && <IssueFacts projectId={projectId} issue={issue} />}
+          {issue && projectId && <IssueFacts key={`${projectId}:${issue.number}`} projectId={projectId} issue={issue} />}
           {q.data && <TaskButton value={issueTask(repo, q.data)} hint={t("Title, link, text and every comment, for Claude Code or Codex.")} />}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />

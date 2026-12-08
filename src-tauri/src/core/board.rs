@@ -511,60 +511,100 @@ pub fn parse_label_page(v: &Value) -> Option<(Vec<Label>, Option<String>)> {
     Some((parse_labels(Some(labels)), next))
 }
 
-/// A path segment: everything but unreserved characters percent-encoded, `/` too (`type/bug`).
-fn segment(v: &str) -> String {
-    v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+/// `gh api graphql` with string variables (`-f`, so "123", "true" and "@x" stay strings) and
+/// typed ones (`-F`, for numbers). `key[]=value` makes an array.
+fn graphql_vars(dir: &Path, r: &Repo, query: &str, strings: &[String], typed: &[String]) -> std::result::Result<String, Failure> {
+    let (owner, name, query) = (format!("owner={}", r.owner), format!("name={}", r.name), format!("query={query}"));
+    let mut args: Vec<&str> = vec!["api", "graphql", "--hostname", &r.host, "-f", &owner, "-f", &name];
+    for v in strings {
+        args.extend(["-f", v.as_str()]);
+    }
+    for v in typed {
+        args.extend(["-F", v.as_str()]);
+    }
+    args.extend(["-f", &query]);
+    run(dir, &args)
 }
 
-/// Adds and removes labels on an issue or a pull request (GitHub keeps a pull request's labels on
-/// its issue, so one endpoint does both), adding first. Returns the labels it has afterwards.
-/// Only labels the repository already has are offered, so adding never makes a new one.
+const LABEL_NODES: &str = "labels(first:100){nodes{name color description}}";
+
+/// What a label change works on: the item's id and labels, and the ids of the labels named.
+#[derive(Debug, PartialEq)]
+pub struct LabelTargets {
+    pub item: String,
+    pub labels: Vec<Label>,
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+/// Reads the lookup `set_labels` makes: `l0`… are the names to add, then the names to remove. A
+/// name to add that the repository doesn't have is refused (adding never makes a label); a name to
+/// remove that it no longer has is already off every item.
+pub fn parse_label_targets(v: &Value, number: u32, add: &[String], remove: &[String]) -> Result<LabelTargets> {
+    let repo = v.get("data").and_then(|d| d.get("repository")).ok_or_else(unreadable)?;
+    let item = repo.get("issueOrPullRequest").filter(|i| !i.is_null()).ok_or_else(|| anyhow!(tr!("找不到 #{number}", "#{number} wasn't found")))?;
+    let id_of = |i: usize| repo.get(format!("l{i}")).and_then(|l| l.get("id")).and_then(Value::as_str).map(str::to_string);
+    let missing: Vec<&str> = add.iter().enumerate().filter(|(i, _)| id_of(*i).is_none()).map(|(_, n)| n.as_str()).collect();
+    if !missing.is_empty() {
+        let names = missing.join(", ");
+        bail!(tr!("仓库里已经没有这些标签：{names}", "The repository no longer has these labels: {names}"));
+    }
+    Ok(LabelTargets {
+        item: item.get("id").and_then(Value::as_str).ok_or_else(unreadable)?.to_string(),
+        labels: parse_labels(item.get("labels")),
+        add: (0..add.len()).filter_map(id_of).collect(),
+        remove: (add.len()..add.len() + remove.len()).filter_map(id_of).collect(),
+    })
+}
+
+/// Adds and removes labels on an issue or a pull request: one read for the ids, one mutation for
+/// both. By id, so only labels the repository has are ever put on. Returns the labels it has afterwards.
 pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String], remove: &[String]) -> Result<Vec<Label>> {
     let r = repo(web_url).ok_or_else(no_github)?;
     if add.is_empty() && remove.is_empty() {
         bail!(tr!("没有要改的标签", "No labels to change"));
     }
-    if add.len() + remove.len() > LABEL_CHANGES || add.iter().chain(remove).any(|n| n.trim().is_empty() || n.len() > 100) {
+    if add.len() + remove.len() > LABEL_CHANGES {
+        bail!(tr!("一次最多改 {LABEL_CHANGES} 个标签", "At most {LABEL_CHANGES} labels in one go"));
+    }
+    // GitHub's own limit is 50 characters; anything longer can't be a label there.
+    if add.iter().chain(remove).any(|n| n.trim().is_empty() || n.chars().count() > 100) {
         bail!(tr!("标签名不对", "Those label names aren't valid"));
     }
-    let base = format!("repos/{}/{}/issues/{number}/labels", r.owner, r.name);
-    let denied = |f: Failure| match f {
-        Failure::Other(m) if m.contains("HTTP 403") || m.contains("HTTP 404") => anyhow!(tr!(
-            "没有给 {owner}/{name} 改标签的权限，或者找不到 #{number}",
-            "No permission to change labels on {owner}/{name}, or #{number} wasn't found",
-            owner = r.owner,
-            name = r.name,
-            number = number
-        )),
-        f => anyhow!(f.to_string()),
-    };
-    let mut after: Option<String> = None;
-    if !add.is_empty() {
-        let fields: Vec<String> = add.iter().map(|n| format!("labels[]={n}")).collect();
-        let mut args: Vec<&str> = vec!["api", "-X", "POST", &base, "--hostname", &r.host];
-        for f in &fields {
-            // -f: a name stays a string ("123", "true" and "@x" included).
-            args.extend(["-f", f.as_str()]);
-        }
-        after = Some(run(dir, &args).map_err(denied)?);
+    let names: Vec<&String> = add.iter().chain(remove).collect();
+    let decl: String = (0..names.len()).map(|i| format!(",$n{i}:String!")).collect();
+    let fields: String = (0..names.len()).map(|i| format!(" l{i}:label(name:$n{i}){{id}}")).collect();
+    let lookup = format!(
+        "query($owner:String!,$name:String!,$number:Int!{decl}){{repository(owner:$owner,name:$name){{issueOrPullRequest(number:$number){{... on Issue{{id {LABEL_NODES}}} ... on PullRequest{{id {LABEL_NODES}}}}}{fields}}}}}"
+    );
+    let vars: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("n{i}={n}")).collect();
+    let text = graphql_vars(dir, &r, &lookup, &vars, &[format!("number={number}")]).map_err(|f| anyhow!(f.to_string()))?;
+    let t = parse_label_targets(&json(&text)?, number, add, remove)?;
+    if t.add.is_empty() && t.remove.is_empty() {
+        return Ok(t.labels);
     }
-    for name in remove {
-        let endpoint = format!("{base}/{}", segment(name));
-        match run(dir, &["api", "-X", "DELETE", &endpoint, "--hostname", &r.host]) {
-            Ok(text) => after = Some(text),
-            // Removed meanwhile, by someone else: what was wanted.
-            Err(Failure::Other(m)) if m.contains("Label does not exist") => {}
-            Err(f) => return Err(denied(f)),
-        }
+
+    // Both in one request, run in order; the last one says what the item has now.
+    let after = format!("labelable{{{LABEL_NODES}}}");
+    let mut decl = String::from("$id:ID!");
+    let mut body = String::new();
+    let mut vars = vec![format!("id={}", t.item)];
+    if !t.add.is_empty() {
+        decl.push_str(",$add:[ID!]!");
+        body.push_str(&format!("a:addLabelsToLabelable(input:{{labelableId:$id,labelIds:$add}}){{{after}}}"));
+        vars.extend(t.add.iter().map(|id| format!("add[]={id}")));
     }
-    match after {
-        Some(text) => Ok(parse_labels(Some(&json(&text)?))),
-        // Every label to remove was already gone: read what is left.
-        None => {
-            let text = api(dir, &r, &base).map_err(denied)?;
-            Ok(parse_labels(Some(&json(&text)?)))
-        }
+    if !t.remove.is_empty() {
+        decl.push_str(",$remove:[ID!]!");
+        body.push_str(&format!(" r:removeLabelsFromLabelable(input:{{labelableId:$id,labelIds:$remove}}){{{after}}}"));
+        vars.extend(t.remove.iter().map(|id| format!("remove[]={id}")));
     }
+    let mutation = format!("mutation({decl}){{{body}}}");
+    let text = graphql_vars(dir, &r, &mutation, &vars, &[]).map_err(|f| anyhow!(f.to_string()))?;
+    let v = json(&text)?;
+    let data = v.get("data").ok_or_else(unreadable)?;
+    let last = data.get("r").filter(|x| !x.is_null()).or_else(|| data.get("a")).ok_or_else(unreadable)?;
+    Ok(parse_labels(last.get("labelable").and_then(|l| l.get("labels"))))
 }
 
 #[cfg(test)]
@@ -584,19 +624,33 @@ mod tests {
     }
 
     #[test]
-    fn encodes_a_label_name_as_one_path_segment() {
-        assert_eq!(segment("P1"), "P1");
-        assert_eq!(segment("type/bug"), "type%2Fbug");
-        assert_eq!(segment("area: web 前端"), "area%3A%20web%20%E5%89%8D%E7%AB%AF");
+    fn finds_the_ids_a_label_change_needs() {
+        let add = ["area:api".to_string(), "P1".to_string()];
+        let remove = ["P2".to_string(), "gone".to_string()];
+        let v = json!({"data": {"repository": {
+            "issueOrPullRequest": {"id": "I_1", "labels": {"nodes": [{"name": "P2", "color": "fbca04"}]}},
+            "l0": {"id": "LA_api"}, "l1": {"id": "LA_p1"}, "l2": {"id": "LA_p2"}, "l3": null
+        }}});
+        let t = parse_label_targets(&v, 7, &add, &remove).unwrap();
+        assert_eq!((t.item.as_str(), t.add, t.remove, t.labels[0].name.as_str()), ("I_1", vec!["LA_api".to_string(), "LA_p1".into()], vec!["LA_p2".to_string()], "P2"), "a label already deleted is skipped");
+
+        let no_label = json!({"data": {"repository": {"issueOrPullRequest": {"id": "I_1", "labels": {"nodes": []}}, "l0": null, "l1": {"id": "LA_p1"}}}});
+        let e = parse_label_targets(&no_label, 7, &add, &[]).unwrap_err().to_string();
+        assert!(e.contains("area:api") && !e.contains("P1"), "adding never makes a label: {e}");
+
+        let no_item = json!({"data": {"repository": {"issueOrPullRequest": null, "l0": {"id": "x"}}}});
+        assert!(parse_label_targets(&no_item, 7, &add[..1], &[]).is_err());
     }
 
     #[test]
     fn refuses_an_empty_or_odd_label_change() {
-        let web = Some("https://github.com/o/r");
+        // A host that resolves nowhere: should a check ever move, no request reaches GitHub.
+        let web = Some("https://github.invalid/o/r");
         let dir = Path::new(".");
         assert!(set_labels(dir, web, 1, &[], &[]).is_err());
         assert!(set_labels(dir, web, 1, &[" ".into()], &[]).is_err());
         assert!(set_labels(dir, web, 1, &["x".repeat(101)], &[]).is_err());
+        assert!(set_labels(dir, web, 1, &(0..51).map(|i| i.to_string()).collect::<Vec<_>>(), &[]).is_err());
         assert!(set_labels(dir, None, 1, &["P1".into()], &[]).is_err(), "no GitHub remote");
     }
 

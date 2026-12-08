@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Check, Pencil, Search, Tag } from "lucide-react"
 import { labelChanges, labelFacets, togglePick } from "@/lib/board"
 import { changeLabels } from "@/lib/commands"
@@ -14,9 +14,9 @@ import { useRepoLabels } from "@/hooks/queries"
 
 /**
  * The repository's labels to pick from, grouped like the filters (shared prefixes, priority, the
- * rest). What changed goes to GitHub when the picker closes, in one go: a label picked by mistake
- * can be unpicked first. `anchor`: what places it (a list row, opened by L or its menu); otherwise
- * `children` opens it.
+ * rest). What changed goes to GitHub when the picker goes away (closed, or its view gone), in one
+ * go: a label picked by mistake can be unpicked first. `anchor`: what places it (a list row, opened
+ * by L or its menu); otherwise `children` opens it.
  */
 export function LabelPicker({
   projectId,
@@ -34,20 +34,13 @@ export function LabelPicker({
   open: boolean
   onOpenChange: (open: boolean) => void
   anchor?: React.RefObject<{ getBoundingClientRect(): DOMRect } | null>
-  /** After it closes, instead of focusing its trigger (a row takes focus back itself). */
+  /** After it closes with the focus lost, instead of focusing its trigger (a row takes it back). */
   onClosed?: () => void
   children?: React.ReactNode
 }) {
-  // The picked names live in the open picker; this holds the last of them for sending on close.
-  const picked = useRef<string[] | null>(null)
   const known = useRepoLabels(projectId, open)
-  const change = (next: boolean) => {
-    if (!next && picked.current) changeLabels(projectId, number, labels, picked.current, known.data ?? [])
-    if (!next) picked.current = null
-    onOpenChange(next)
-  }
   return (
-    <Popover open={open} onOpenChange={change}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       {anchor ? <PopoverAnchor virtualRef={anchor} /> : <PopoverTrigger asChild>{children}</PopoverTrigger>}
       <PopoverContent
         className="w-72 p-0"
@@ -57,22 +50,33 @@ export function LabelPicker({
           onClosed
             ? (e) => {
                 e.preventDefault()
-                onClosed()
+                // Closed by a click elsewhere, the focus is where that click put it: leave it there.
+                const at = document.activeElement
+                if (!at || at === document.body) onClosed()
               }
             : undefined
         }
       >
-        <Picker labels={labels} known={known} onPick={(names) => (picked.current = names)} />
+        <Picker projectId={projectId} number={number} labels={labels} known={known} />
       </PopoverContent>
     </Popover>
   )
 }
 
-function Picker({ labels, known, onPick }: { labels: Label[]; known: ReturnType<typeof useRepoLabels>; onPick: (names: string[]) => void }) {
+function Picker({ projectId, number, labels: shown, known }: { projectId: string; number: number; labels: Label[]; known: ReturnType<typeof useRepoLabels> }) {
+  // What it opened on: the change goes to this item and is measured from these labels, whatever the
+  // props become while it is open (another item picked, the list read again).
+  const [from] = useState(() => ({ projectId, number, labels: shown }))
+  const labels = from.labels
   const [picked, setPicked] = useState(() => labels.map((l) => l.name))
   const [q, setQ] = useState("")
   const list = useRef<HTMLDivElement>(null)
-  onPick(picked)
+  const latest = useRef(picked)
+  useEffect(() => {
+    latest.current = picked
+  }, [picked])
+  // Gone, however it went (closed, its row or detail replaced, another section or project): send it.
+  useEffect(() => () => void changeLabels(from.projectId, from.number, from.labels, latest.current), [from])
 
   // A label on the item that the repository no longer lists can still be taken off.
   const pool = useMemo(() => {
@@ -117,7 +121,8 @@ function Picker({ labels, known, onPick }: { labels: Label[]; known: ReturnType<
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              const first = groups[0]?.labels[0]
+              // Only once the repository's labels are here: before that the list is the item's own.
+              const first = known.isSuccess ? groups[0]?.labels[0] : undefined
               if (first) {
                 e.preventDefault()
                 toggle(first.name)
@@ -213,7 +218,7 @@ export function EditLabels({ projectId, number, labels, tag }: { projectId: stri
   const [open, setOpen] = useState(false)
   return (
     <LabelPicker projectId={projectId} number={number} labels={labels} open={open} onOpenChange={setOpen}>
-      <IconButton label={t("Edit labels")} tooltip={`${t("Edit labels")}  L`} size="icon-sm" className="-my-1 text-faint-foreground">
+      <IconButton label={t("Edit labels")} tooltip size="icon-sm" className="-my-1 text-faint-foreground">
         {tag ? <Tag /> : <Pencil />}
       </IconButton>
     </LabelPicker>

@@ -228,16 +228,27 @@ function showLabels(id: string, number: number, labels: Label[]) {
   queryClient.setQueryData<PullRequest>(["pull", id, number], (d) => (d ? { ...d, labels } : d))
 }
 
+const LABEL_KEYS = ["issues", "issue", "pulls", "pull"]
+/** The latest label change per item: an older answer arriving later doesn't undo a newer one. */
+const labelWrites = new Map<string, number>()
+
 /**
  * Sends what the label picker changed to GitHub. The labels show at once; when GitHub says no they
- * go back, and the lists are read again (part of it may have gone through).
+ * go back and the lists are read again (part of it may have gone through).
  */
-export async function changeLabels(id: string, number: number, before: Label[], picked: string[], known: Label[]) {
+export async function changeLabels(id: string, number: number, before: Label[], picked: string[]) {
   const { add, remove } = labelChanges(
     before.map((l) => l.name),
     picked,
   )
   if (!add.length && !remove.length) return
+  const key = `${id}#${number}`
+  const seq = (labelWrites.get(key) ?? 0) + 1
+  labelWrites.set(key, seq)
+  const latest = () => labelWrites.get(key) === seq
+  // A read already on its way would put the old labels back over the new ones.
+  await Promise.all(LABEL_KEYS.map((k) => queryClient.cancelQueries({ queryKey: [k, id] })))
+  const known = queryClient.getQueryData<Label[]>(["repoLabels", id]) ?? []
   const byName = new Map([...known, ...before].map((l) => [l.name, l]))
   showLabels(
     id,
@@ -245,11 +256,12 @@ export async function changeLabels(id: string, number: number, before: Label[], 
     picked.map((n) => byName.get(n) ?? { name: n, color: null, description: null }),
   )
   try {
-    showLabels(id, number, await api.setLabels(id, number, add, remove))
+    const labels = await api.setLabels(id, number, add, remove)
+    if (latest()) showLabels(id, number, labels)
   } catch (e) {
-    showLabels(id, number, before)
     notify.error(message(e))
-    for (const key of ["issues", "issue", "pulls", "pull"]) queryClient.invalidateQueries({ queryKey: [key, id] })
+    if (latest()) showLabels(id, number, before)
+    for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id] })
   }
 }
 

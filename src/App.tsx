@@ -109,7 +109,8 @@ export default function App() {
         if (s.query) return ui.set({ query: "" })
         return
       }
-      if (typing || document.querySelector("[role=dialog]")) return
+      // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
+      if (typing || document.querySelector("[role=dialog], [role=menu]")) return
       const mod = e.metaKey || e.ctrlKey
       const command = mod && !e.shiftKey && !e.altKey ? MOD[e.key.toLowerCase()] : undefined
       if (command) {
