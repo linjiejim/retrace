@@ -1,15 +1,18 @@
 import { createContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from "react"
 
 /**
- * How much the graph area's title row is simplified to fit, measured rather than guessed from the
- * panel's width (the sections, groups and the shown tab's name vary): 0 shows everything; 1 drops
- * the main tree's branch name and shortens the shown tab's; 2 drops the group names (主树, 进行中…);
- * 3 drops the section names (提交, Issues…); 4 drops the counts and badges; 5 drops the shown tab's
- * name (still highlighted, the name is on hover); 6 drops the groups' ⌄ and tightens them. Icons
- * always stay. Nothing in the row shrinks, so a row that still doesn't fit is cut at its end,
- * never drawn over itself.
+ * How much a row of the graph area's header is simplified to fit, measured rather than guessed from
+ * the panel's width (the groups, counts and the shown tab's name vary). Icons always stay. Nothing
+ * in a row shrinks, so a row that still doesn't fit is cut at its end, never drawn over itself.
+ *
+ * The trees and branches row (`FIT_MAX`): 0 shows everything; 1 drops the main tree's branch name
+ * and shortens the shown tab's; 2 drops the group names (主树, 进行中…); 3 drops the counts and
+ * badges; 4 drops the shown tab's name (still highlighted, the name is on hover); 5 drops the
+ * groups' ⌄ and tightens them.
  */
-export const FIT_MAX = 6
+export const FIT_MAX = 5
+/** The sections in the title row: 1 drops their names (提交, Issues…), 2 their counts. */
+export const SECTIONS_FIT_MAX = 2
 export const Fit = createContext(0)
 
 /** The level `ref`'s row needs. `content` changing (other tabs, counts) starts again from 0. */
@@ -32,13 +35,15 @@ export function useFitLevel(ref: RefObject<HTMLElement | null>, max: number, con
     let width = el.clientWidth
     const observer = new ResizeObserver(() => {
       const now = el.clientWidth
-      if (now === width) return
+      // The row as wide as before, but what is in it grew (a count arrived): check again.
+      if (now === width) return remeasure()
       // Wider: try the full form again; narrower: step on from where it is.
       if (now > width) setLevel(0)
       else remeasure()
       width = now
     })
     observer.observe(el)
+    for (const child of el.children) observer.observe(child)
     return () => observer.disconnect()
   }, [ref])
   return level

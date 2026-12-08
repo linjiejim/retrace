@@ -467,7 +467,6 @@ export const zh: Record<string, string> = {
   "only the first 20 MB were read": "只读了前 20 MB",
   "open": "开放中",
   "the latest {n} shown": "显示最近 {n} 条",
-  "updated {time}": "{time}更新",
   "{n} comments": "{n} 条评论",
   "{n} jobs": "{n} 个 job",
   "{n} lines above": "上面还有 {n} 行",
