@@ -72,7 +72,8 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
     { id: "actions", icon: Workflow, label: t("Actions"), key: "4", count: null },
   ]
   return (
-    <div role="tablist" aria-label={t("What the area shows")} className="flex shrink-0 items-center gap-0.5">
+    // The kit's underline tabs, so they read apart from the trees and branches (buttons) under them.
+    <div role="tablist" aria-label={t("What the area shows")} className="ml-1.5 flex h-full shrink-0 items-stretch gap-4">
       {items.map((it) => {
         const on = it.id === section
         const failing = it.id === "actions" && red.length > 0
@@ -89,11 +90,12 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
               aria-label={name}
               onClick={() => showSection(it.id)}
               className={cn(
-                "inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm px-2 text-small text-muted-foreground hover:bg-accent",
-                on && "bg-pressed font-medium text-foreground hover:bg-pressed",
+                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xs px-0.5 text-body font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground",
+                "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity after:duration-(--duration-fast)",
+                on && "text-foreground after:opacity-100",
               )}
             >
-              <it.icon className="size-3.5 shrink-0" />
+              <it.icon className="size-4 shrink-0" />
               {fit < 1 && <span>{it.label}</span>}
               {fit < 2 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
               {failing && (
