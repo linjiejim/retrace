@@ -90,6 +90,13 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
       const s = ui.get()
+      const mod = e.metaKey || e.ctrlKey
+      const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
+      // A host app's command works from a text field too, as its menu bar shortcut does in the app.
+      if (command && "ext" in command) {
+        e.preventDefault()
+        return runExt(command.ext)
+      }
       if (e.key === "Escape") {
         if (typing) return (e.target as HTMLElement).blur()
         if (document.querySelector("[role=dialog], [data-radix-popper-content-wrapper]")) return
@@ -102,11 +109,9 @@ export default function App() {
       }
       // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
       if (typing || document.querySelector("[role=dialog], [role=menu]")) return
-      const mod = e.metaKey || e.ctrlKey
-      const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
       if (command) {
         e.preventDefault()
-        return "ext" in command ? runExt(command.ext) : run(command.builtin)
+        return run(command.builtin)
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")

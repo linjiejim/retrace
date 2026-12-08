@@ -38,6 +38,38 @@ export interface RetraceExtensions {
   keys?: Partial<Record<CommandId, string | null>>
   /** Built-in features to turn off. `updater`: no update checks, no Check for Updates…, no Updates section, no "updated" note. */
   disable?: { updater?: boolean }
+  /** Extra groups in the settings dialog, before Updates: the host renders the rows (`SettingRow` from `@/components/ui/settings`). */
+  settings?: ExtSettings[]
 }
+
+/** A group in the settings dialog. */
+export interface ExtSettings {
+  id: string
+  /** The group's label, as shown. */
+  title: string
+  /** A lucide icon before the label. */
+  icon?: ReactNode
+  Body: ComponentType
+}
+
+/**
+ * What the main window has selected: the project (its GitHub `owner/name` and web address when it
+ * has a GitHub remote), the section of the graph area, and what is open there. A commit or a branch
+ * only while its diff is open, or a branch tab or linked worktree being shown; an issue, a pull
+ * request or a run while it is picked. Titles are filled in as far as they have loaded ("" until then).
+ */
+export type { SelectionContext as RetraceContext } from "@/lib/context"
+
+/** The selection now; the same object until it changes (fits `useSyncExternalStore`). Never asks the backend. */
+export { currentContext, subscribeContext } from "@/lib/context"
+
+/** Show a project, as clicking it in the projects list does. */
+export { selectProject } from "@/lib/commands"
+
+/**
+ * Where tooltips, popovers, menus and selects open: the page's body unless set. A floating panel
+ * stacked above the app puts its own inside itself, so they show above it.
+ */
+export { PortalContainer } from "@/components/ui/layer"
 
 export { mount } from "./mount"

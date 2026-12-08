@@ -6,7 +6,7 @@ import { useAppearance, type Appearance } from "@/lib/appearance"
 import { run } from "@/lib/commands"
 import { t, type LangPref } from "@/lib/i18n"
 import { prefs as uiPrefs, useStore, type FileIconTheme } from "@/lib/store"
-import { appName, updaterEnabled } from "@/lib/extensions"
+import { appName, extensions, updaterEnabled } from "@/lib/extensions"
 import { checkForUpdates } from "@/lib/updater"
 import type { Prefs } from "@/lib/types"
 import { usePrefs } from "@/hooks/queries"
@@ -192,6 +192,12 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
               }
             />
           </SettingsSection>
+          {/* A host app's own groups (src/ext.ts). */}
+          {extensions().settings?.map(({ id, title, icon, Body }) => (
+            <SettingsSection key={id} variant="grouped" icon={icon} title={title}>
+              <Body />
+            </SettingsSection>
+          ))}
           {inTauri && updaterEnabled() && (
             <UpdatesSection
               onWhatsNew={() => {
