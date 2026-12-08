@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
-import { addPaths, closeDiff, currentSection, openLink, openPullRequest, picked, run, runExt, runSection, selectProject } from "@/lib/commands"
-import { extSection, pageKeys, updaterEnabled } from "@/lib/extensions"
-import { keyNav } from "@/lib/keys"
+import { keyHandler } from "@/lib/app-keys"
+import { addPaths, openLink, selectProject } from "@/lib/commands"
+import { extSection, updaterEnabled } from "@/lib/extensions"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
 import { prefs, ui, useStore } from "@/lib/store"
@@ -84,97 +84,7 @@ export default function App() {
   }, [qc, projectId])
 
   useEffect(() => {
-    // ⌘ shortcuts also sit in the native menu; `run` drops the second of the two calls. A host app
-    // may move or add some (src/ext.ts).
-    const MOD = pageKeys()
-    const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
-      const s = ui.get()
-      const mod = e.metaKey || e.ctrlKey
-      const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
-      // A host app's command works from a text field too, as its menu bar shortcut does in the app.
-      if (command && "ext" in command) {
-        e.preventDefault()
-        return runExt(command.ext)
-      }
-      if (e.key === "Escape") {
-        if (typing) return (e.target as HTMLElement).blur()
-        if (document.querySelector("[role=dialog], [data-radix-popper-content-wrapper]")) return
-        if (s.focusMode) return ui.set({ focusMode: false })
-        if (s.diffOpen) return closeDiff()
-        // The filter on screen: a GitHub section's, or the commits' (a hidden one stays as it is).
-        if (currentSection() !== "commits") return s.ghQuery ? ui.set({ ghQuery: "" }) : undefined
-        if (s.query) return ui.set({ query: "" })
-        return
-      }
-      // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
-      if (typing || document.querySelector("[role=dialog], [role=menu]")) return
-      if (command) {
-        e.preventDefault()
-        return "section" in command ? runSection(command.section) : run(command.builtin)
-      }
-      if (mod || e.altKey) return
-      if (e.key.toLowerCase() === "f") return run("toggleFocus")
-      if (e.key.toLowerCase() === "l" && keyNav.labels) {
-        e.preventDefault()
-        return keyNav.labels()
-      }
-      const section = currentSection()
-      // Issues and runs have no file list (nor a host's section, unless it keeps the changes): ↑ / ↓ always step through the list itself.
-      const host = extSection(section)
-      const noFiles = section === "issues" || section === "actions" || (!!host && !host.changes)
-      const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0
-      if (dir) {
-        e.preventDefault()
-        return (s.focusArea === "changes" || s.focusMode) && !noFiles ? keyNav.changes?.(dir) : keyNav.graph?.(dir)
-      }
-      const open = e.key === "ArrowRight" || e.key === "Enter"
-      if (e.key === "Enter" && section !== "commits" && e.target instanceof HTMLElement) {
-        // Enter on a list row opens that row (a click would close it when it's already shown); a
-        // host's rows are its own buttons.
-        const row = host ? undefined : e.target.closest<HTMLElement>("[data-row]")?.dataset.row
-        if (row) {
-          e.preventDefault()
-          const n = Number(row.slice(1))
-          if (row.startsWith("i")) return ui.set({ issue: n, diffOpen: true })
-          if (row.startsWith("r")) return ui.set({ run: n, diffOpen: true })
-          if (s.projectId && s.tabs[s.projectId] !== `pr:${n}`) {
-            openPullRequest(n)
-            return ui.set({ prCursor: null, focusArea: "graph" })
-          }
-        } else if (e.target.closest("button, a")) {
-          // Any other button or link: its own click.
-          return
-        }
-      }
-      // … and nothing to step into: → opens the detail.
-      if (open && noFiles) {
-        e.preventDefault()
-        if (picked(section)) ui.set({ diffOpen: true })
-        return
-      }
-      // In the PR section ↑ / ↓ only move to a row; → opens it, then steps into its files like a commit.
-      if (open && section === "prs") {
-        const shown = s.projectId ? s.tabs[s.projectId] : undefined
-        if (s.prCursor !== null && shown !== `pr:${s.prCursor}`) {
-          e.preventDefault()
-          openPullRequest(s.prCursor)
-          return ui.set({ prCursor: null })
-        }
-        ui.set({ prCursor: null })
-        if (!shown?.startsWith("pr:")) return
-      }
-      if ((e.key === "ArrowRight" || e.key === "Enter") && s.focusArea === "graph") {
-        e.preventDefault()
-        // Open the diff even when the list isn't there (an empty commit, still loading); the list then picks a file.
-        ui.set({ diffOpen: true, focusArea: "changes" })
-        return keyNav.enterChanges?.()
-      }
-      if (e.key === "ArrowLeft" && s.focusArea === "changes") {
-        e.preventDefault()
-        return ui.set({ focusArea: "graph" })
-      }
-    }
+    const onKey = keyHandler()
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [])
