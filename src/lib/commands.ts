@@ -231,6 +231,8 @@ function showLabels(id: string, number: number, labels: Label[]) {
 const LABEL_KEYS = ["issues", "issue", "pulls", "pull"]
 /** The latest label change per item: an older answer arriving later doesn't undo a newer one. */
 const labelWrites = new Map<string, number>()
+/** Label changes to one item go to GitHub one after another, in the order they were made. */
+const labelQueue = new Map<string, Promise<unknown>>()
 
 /**
  * Sends what the label picker changed to GitHub. The labels show at once; when GitHub says no they
@@ -255,14 +257,20 @@ export async function changeLabels(id: string, number: number, before: Label[], 
     number,
     picked.map((n) => byName.get(n) ?? { name: n, color: null, description: null }),
   )
+  const write = (labelQueue.get(key) ?? Promise.resolve()).catch(() => {}).then(() => api.setLabels(id, number, add, remove))
+  labelQueue.set(key, write)
   try {
-    const labels = await api.setLabels(id, number, add, remove)
+    const labels = await write
     if (latest()) showLabels(id, number, labels)
   } catch (e) {
     notify.error(message(e))
-    if (latest()) showLabels(id, number, before)
-    for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id] })
+    if (latest()) {
+      showLabels(id, number, before)
+      for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id] })
+    }
   }
+  // A first read cancelled above went back to waiting with nothing to show: read it now, after the write.
+  for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id], predicate: (q) => q.state.data === undefined })
 }
 
 export async function addPaths(paths: string[]) {

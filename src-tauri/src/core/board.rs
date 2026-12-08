@@ -53,14 +53,7 @@ fn api(dir: &Path, r: &Repo, endpoint: &str) -> std::result::Result<String, Fail
 }
 
 fn graphql(dir: &Path, r: &Repo, query: &str, extra: &[String]) -> std::result::Result<String, Failure> {
-    let (owner, name, query) = (format!("owner={}", r.owner), format!("name={}", r.name), format!("query={query}"));
-    // -f: owner and name stay strings (-F would turn "123" into a number and "@x" into a file).
-    let mut args: Vec<&str> = vec!["api", "graphql", "--hostname", &r.host, "-f", &owner, "-f", &name];
-    for e in extra {
-        args.extend(["-F", e.as_str()]);
-    }
-    args.extend(["-f", &query]);
-    run(dir, &args)
+    graphql_vars(dir, r, query, &[], extra)
 }
 
 // ---------- who am I ----------
@@ -557,6 +550,18 @@ pub fn parse_label_targets(v: &Value, number: u32, add: &[String], remove: &[Str
     })
 }
 
+/// GitHub's two refusals a label change meets, in the app's words; anything else as gh put it.
+fn label_failure(f: Failure, r: &Repo, number: u32) -> anyhow::Error {
+    let (owner, name) = (&r.owner, &r.name);
+    match &f {
+        Failure::Other(m) if m.contains("Could not resolve to an issue or pull request") => anyhow!(tr!("{owner}/{name} 里找不到 #{number}", "#{number} wasn't found in {owner}/{name}")),
+        Failure::Other(m) if m.contains("FORBIDDEN") || m.contains("correct permissions") || m.contains("Resource not accessible") || m.contains("HTTP 403") => {
+            anyhow!(tr!("没有给 {owner}/{name} 改标签的权限", "No permission to change labels on {owner}/{name}"))
+        }
+        _ => anyhow!(f.to_string()),
+    }
+}
+
 /// Adds and removes labels on an issue or a pull request: one read for the ids, one mutation for
 /// both. By id, so only labels the repository has are ever put on. Returns the labels it has afterwards.
 pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String], remove: &[String]) -> Result<Vec<Label>> {
@@ -578,7 +583,8 @@ pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String]
         "query($owner:String!,$name:String!,$number:Int!{decl}){{repository(owner:$owner,name:$name){{issueOrPullRequest(number:$number){{... on Issue{{id {LABEL_NODES}}} ... on PullRequest{{id {LABEL_NODES}}}}}{fields}}}}}"
     );
     let vars: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("n{i}={n}")).collect();
-    let text = graphql_vars(dir, &r, &lookup, &vars, &[format!("number={number}")]).map_err(|f| anyhow!(f.to_string()))?;
+    let failed = |f: Failure| label_failure(f, &r, number);
+    let text = graphql_vars(dir, &r, &lookup, &vars, &[format!("number={number}")]).map_err(failed)?;
     let t = parse_label_targets(&json(&text)?, number, add, remove)?;
     if t.add.is_empty() && t.remove.is_empty() {
         return Ok(t.labels);
@@ -600,7 +606,7 @@ pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String]
         vars.extend(t.remove.iter().map(|id| format!("remove[]={id}")));
     }
     let mutation = format!("mutation({decl}){{{body}}}");
-    let text = graphql_vars(dir, &r, &mutation, &vars, &[]).map_err(|f| anyhow!(f.to_string()))?;
+    let text = graphql_vars(dir, &r, &mutation, &vars, &[]).map_err(failed)?;
     let v = json(&text)?;
     let data = v.get("data").ok_or_else(unreadable)?;
     let last = data.get("r").filter(|x| !x.is_null()).or_else(|| data.get("a")).ok_or_else(unreadable)?;
@@ -640,6 +646,16 @@ mod tests {
 
         let no_item = json!({"data": {"repository": {"issueOrPullRequest": null, "l0": {"id": "x"}}}});
         assert!(parse_label_targets(&no_item, 7, &add[..1], &[]).is_err());
+    }
+
+    #[test]
+    fn says_why_a_label_change_was_refused() {
+        let r = Repo { host: "github.com".into(), owner: "o".into(), name: "r".into() };
+        let msg = |m: &str| label_failure(Failure::Other(format!("gh 运行失败：gh: {m}")), &r, 7).to_string();
+        assert!(msg("Could not resolve to an issue or pull request with the number of 7.").contains("#7"));
+        assert!(msg("linjiejim does not have the correct permissions to execute `AddLabelsToLabelable`").contains("o/r"));
+        assert!(msg("something else").contains("something else"), "anything else as gh put it");
+        assert_eq!(label_failure(Failure::NoAuth, &r, 7).to_string(), Failure::NoAuth.to_string());
     }
 
     #[test]

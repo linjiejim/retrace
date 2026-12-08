@@ -228,6 +228,8 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   const at = `${projectId}|${section}`
   const [picking, setPicking] = useState<{ at: string; n: number } | null>(null)
   const labeling = picking?.at === at ? picking.n : null
+  // Left by a shortcut or the menu bar, the picker went with its row without closing: forget it.
+  useEffect(() => setPicking(null), [at])
   const setLabeling = (n: number | null) => setPicking(n === null ? null : { at, n })
   const labelKey = useRef<typeof keyNav.labels>(undefined)
   useEffect(() => () => void (keyNav.labels === labelKey.current && (keyNav.labels = undefined)), [])

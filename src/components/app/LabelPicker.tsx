@@ -39,6 +39,8 @@ export function LabelPicker({
   children?: React.ReactNode
 }) {
   const known = useRepoLabels(projectId, open)
+  // Closed by a click or focus elsewhere: the focus stays where that put it.
+  const outside = useRef(false)
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       {anchor ? <PopoverAnchor virtualRef={anchor} /> : <PopoverTrigger asChild>{children}</PopoverTrigger>}
@@ -46,13 +48,16 @@ export function LabelPicker({
         className="w-72 p-0"
         align="start"
         aria-label={t("Labels of #{n}", { n: number })}
+        onInteractOutside={() => (outside.current = true)}
+        // Esc closes this layer only. A row's picker leaves at once (no exit), so by the time the
+        // app's own Esc ran, nothing would say a popover had it, and the detail would close too.
+        onEscapeKeyDown={(e) => e.stopPropagation()}
         onCloseAutoFocus={
           onClosed
             ? (e) => {
                 e.preventDefault()
-                // Closed by a click elsewhere, the focus is where that click put it: leave it there.
-                const at = document.activeElement
-                if (!at || at === document.body) onClosed()
+                if (!outside.current) onClosed()
+                outside.current = false
               }
             : undefined
         }
