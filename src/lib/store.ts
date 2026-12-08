@@ -1,3 +1,4 @@
+import type { GhSection, SortKey } from "./board"
 import { useSyncExternalStore } from "react"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, isValid, type Node } from "./layout"
 import type { Candidate } from "./types"
@@ -121,6 +122,11 @@ export interface Prefs {
   fileIcons: FileIconTheme
   /** The GitHub sections' filters per project. */
   github: Record<string, GitHubView>
+  /**
+   * Per section, a saved view offered in every project that was picked last: switching projects
+   * stays on it. Cleared by picking any other view.
+   */
+  ghFollow: Partial<Record<GhSection, string>>
 }
 
 /** The GitHub sections' filters for one project: states, and facet values (see `lib/board.ts`). */
@@ -130,6 +136,10 @@ export interface GitHubView {
   issues: Record<string, string[] | undefined>
   prs: Record<string, string[] | undefined>
   actions: Record<string, string[] | undefined>
+  /** Per section: the view the list was last set from, and how it is grouped and sorted (see `shapeOf`). */
+  shape?: Partial<Record<GhSection, { view: string; group: string | null; sort: SortKey }>>
+  /** Folded groups per section, as `<grouping>\n<value>`. */
+  folded?: Partial<Record<GhSection, string[]>>
 }
 
 export const DEFAULT_GITHUB_VIEW: GitHubView = { issueState: "open", prState: "open", issues: {}, prs: {}, actions: {} }
@@ -161,6 +171,7 @@ const defaults: Prefs = {
   collapsedGroups: [],
   fileIcons: "color",
   github: {},
+  ghFollow: {},
 }
 
 function loadPrefs(): Prefs {

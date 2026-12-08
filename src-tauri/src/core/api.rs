@@ -809,6 +809,25 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             super::i18n::set(&lang);
             Value::Null
         }
+        "board" => {
+            let cfg = state.config.read().map_err(|_| anyhow!(tr!("配置不可用", "Settings are unavailable")))?;
+            if cfg.board.is_object() {
+                cfg.board.clone()
+            } else {
+                json!({})
+            }
+        }
+        "setBoard" => {
+            #[derive(Deserialize)]
+            struct A {
+                board: Value,
+            }
+            let A { board } = args(a)?;
+            check_board(&board)?;
+            state.config.write().map_err(|_| anyhow!(tr!("配置不可用", "Settings are unavailable")))?.board = board;
+            save(state)?;
+            Value::Null
+        }
         "getPrefs" => json!(state.config.read().map_err(|_| anyhow!(tr!("配置不可用", "Settings are unavailable")))?.prefs),
         "setPrefs" => {
             let prefs: Prefs = args(a)?;
@@ -837,6 +856,20 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
         }
         _ => bail!(tr!("未知命令：{cmd}", "Unknown command: {cmd}")),
     })
+}
+
+/// The most `setBoard` keeps: label groups and saved views are a few KB; more is a bug, not a setting.
+const BOARD_LIMIT: usize = 256 * 1024;
+
+/// What `setBoard` accepts: an object of reasonable size. Its fields are the frontend's to check.
+fn check_board(board: &Value) -> Result<()> {
+    if !board.is_object() {
+        bail!(tr!("视图设置格式不对", "Malformed view settings"));
+    }
+    if serde_json::to_vec(board)?.len() > BOARD_LIMIT {
+        bail!(tr!("视图设置太大，没有保存", "The view settings are too large to save"));
+    }
+    Ok(())
 }
 
 /// Undo can bring back only what was recorded here.
@@ -919,7 +952,24 @@ fn open_with(state: &State, path: &str, with: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::link_allowed;
+    use super::{check_board, link_allowed, BOARD_LIMIT};
+    use serde_json::json;
+
+    #[test]
+    fn the_board_is_an_object_of_reasonable_size() {
+        assert!(check_board(&json!({ "labelGroups": {}, "views": [] })).is_ok());
+        assert!(check_board(&json!([])).is_err());
+        assert!(check_board(&json!(null)).is_err());
+        assert!(check_board(&json!({ "views": "x".repeat(BOARD_LIMIT) })).is_err());
+    }
+
+    #[test]
+    fn a_config_without_a_board_still_loads() {
+        let cfg: crate::core::config::Config = serde_json::from_str(r#"{"projects":[],"groups":[]}"#).unwrap();
+        assert!(cfg.board.is_null());
+        let back: crate::core::config::Config = serde_json::from_value(serde_json::to_value(&cfg).unwrap()).unwrap();
+        assert!(back.board.is_null());
+    }
 
     #[test]
     fn only_web_and_mail_links_open() {

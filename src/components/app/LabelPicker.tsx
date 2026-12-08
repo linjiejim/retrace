@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Check, Pencil, Search, Tag } from "lucide-react"
-import { labelChanges, labelFacets, togglePick } from "@/lib/board"
+import { facetName, labelChanges, labelFacets, togglePick } from "@/lib/board"
 import { changeLabels } from "@/lib/commands"
 import { t } from "@/lib/i18n"
 import type { Label } from "@/lib/types"
@@ -8,13 +8,13 @@ import { cn } from "@/lib/utils"
 import { IconButton } from "@/components/ui/button"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import { useRepoLabels } from "@/hooks/queries"
+import { useBoard, useRepoLabels } from "@/hooks/queries"
 
 // Adding and removing an issue's or a pull request's labels: the one thing Retrace writes to GitHub.
 
 /**
- * The repository's labels to pick from, grouped like the filters (shared prefixes, priority, the
- * rest). What changed goes to GitHub when the picker goes away (closed, or its view gone), in one
+ * The repository's labels to pick from, grouped like the filters (the project's label groups,
+ * shared prefixes, priority, the rest). What changed goes to GitHub when the picker goes away (closed, or its view gone), in one
  * go: a label picked by mistake can be unpicked first. `anchor`: what places it (a list row, opened
  * by L or its menu); otherwise `children` opens it.
  */
@@ -90,12 +90,13 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
     return [...all, ...labels.filter((l) => !names.has(l.name))]
   }, [known.data, labels])
   const query = q.trim().toLowerCase()
+  const own = useBoard().data?.labelGroups[from.projectId]
   const groups = useMemo(
     () =>
-      labelFacets([{ labels: pool }])
+      labelFacets([{ labels: pool }], own, pool)
         .map((g) => ({ ...g, labels: g.labels.filter((l) => !query || l.name.toLowerCase().includes(query) || !!l.description?.toLowerCase().includes(query)) }))
         .filter((g) => g.labels.length > 0),
-    [pool, query],
+    [pool, query, own],
   )
   const toggle = (name: string) => setPicked((p) => togglePick(p, name))
   const changes = labelChanges(
@@ -158,7 +159,7 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
         ) : (
           groups.map((g) => {
             const priority = g.key === "label:priority"
-            const name = g.prefix ?? (priority ? t("Priority") : t("Labels"))
+            const name = facetName(g)
             return (
               <div key={g.key} role="group" aria-label={name}>
                 <div className="px-2 pb-0.5 pt-1.5 text-caption text-faint-foreground">{priority ? `${name} · ${t("one at a time")}` : name}</div>

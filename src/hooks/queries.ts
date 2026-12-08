@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query"
 import { api, type PrState } from "@/lib/api"
+import { readBoard } from "@/lib/board"
 import { prOfBranch } from "@/lib/github"
 import type { BranchRef, BranchStatus, Overview, PreparedPr, PullRequest, Target, TreeStatus, Trunk, TrunkCompare, Worktree } from "@/lib/types"
 
@@ -146,6 +147,10 @@ export const useIssues = (id: string | null, state: "open" | "closed", enabled: 
 
 export const useIssue = (id: string | null, n: number | null) =>
   useQuery({ queryKey: ["issue", id, n], queryFn: () => api.issue(id!, n!), enabled: !!id && !!n, staleTime: 60_000 })
+
+/** The GitHub sections' label groups and saved views: only this app changes them. */
+export const boardQuery = { queryKey: ["board"], queryFn: async () => readBoard(await api.board()), staleTime: Infinity }
+export const useBoard = () => useQuery(boardQuery)
 
 /** The repository's labels for the picker: they change rarely, so stale after five minutes. */
 export const useRepoLabels = (id: string | null, enabled: boolean) =>

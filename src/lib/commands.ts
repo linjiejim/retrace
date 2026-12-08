@@ -7,10 +7,10 @@ import { t } from "./i18n"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
 import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
-import { labelChanges } from "./board"
+import { labelChanges, type Board } from "./board"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
-import { invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
+import { boardQuery, invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
 import { notify } from "@/components/ui/toast"
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -363,4 +363,30 @@ export function run(id: CommandId) {
   if (now - (lastRun.get(id) ?? -Infinity) < 150) return
   lastRun.set(id, now)
   commands[id]()
+}
+
+// ---------- label groups and saved views ----------
+
+let boardWrites: Promise<unknown> = Promise.resolve()
+
+/**
+ * Change the label groups or saved views: shown at once, then written to config.json. One write at
+ * a time, each from the latest board, so two quick changes can't undo each other. False when the
+ * write failed (said in a toast; the board is read again).
+ */
+export function updateBoard(change: (board: Board) => Board): Promise<boolean> {
+  const run = boardWrites.then(async () => {
+    const next = change(await queryClient.ensureQueryData(boardQuery))
+    queryClient.setQueryData(boardQuery.queryKey, next)
+    await api.setBoard(next)
+  })
+  boardWrites = run.catch(() => {})
+  return run.then(
+    () => true,
+    (e) => {
+      notify.error(message(e))
+      queryClient.invalidateQueries({ queryKey: boardQuery.queryKey })
+      return false
+    },
+  )
 }

@@ -1,9 +1,40 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelChanges, labelFacets, ME, NOBODY, runTask, togglePick, took } from "./board"
+import {
+  builtinViews,
+  byFrequency,
+  failingOnTrunk,
+  filterIssues,
+  filterPrs,
+  filterRuns,
+  groupIssues,
+  groupPrs,
+  groupRuns,
+  issueTask,
+  labelChanges,
+  labelFacets,
+  labelScheme,
+  ME,
+  NOBODY,
+  readBoard,
+  rowLabels,
+  runTask,
+  sameShape,
+  shapeOf,
+  shapePatch,
+  shownOnce,
+  sortIssues,
+  togglePick,
+  took,
+  type LabelGroup,
+} from "./board"
+import type { GitHubView } from "./store"
 import { setLang } from "./i18n"
 import type { Issue, IssueDetail, Label, PullRequest, RunDetail, WorkflowRun } from "./types"
 
 beforeAll(() => setLang("en"))
+
+// store.ts reads localStorage when loaded; the default view is all a test needs of it.
+const DEFAULT_GITHUB_VIEW: GitHubView = { issueState: "open", prState: "open", issues: {}, prs: {}, actions: {} }
 
 const label = (name: string): Label => ({ name, color: "1d76db", description: null })
 
@@ -202,5 +233,201 @@ describe("label picker", () => {
   it("sends only what changed", () => {
     expect(labelChanges(["P1", "area:api"], ["area:api", "P2", "doing"])).toEqual({ add: ["P2", "doing"], remove: ["P1"] })
     expect(labelChanges(["a"], ["a"])).toEqual({ add: [], remove: [] })
+  })
+})
+
+// ---------- label groups, grouping, order, views ----------
+
+// Shaped after letpot-mono's labels: who does it and how far along have no prefix.
+const WHO: LabelGroup = { id: "who", name: "Who", labels: ["agent", "human"] }
+const STAGE: LabelGroup = { id: "stage", name: "Stage", labels: ["doing", "blocked"] }
+
+describe("label groups", () => {
+  const items = [issue(1, ["area:api", "agent", "P1"]), issue(2, ["area:api", "area:infra", "human", "P2"]), issue(3, ["doing", "bug"]), issue(4, [])]
+  const known = ["agent", "human", "doing", "blocked", "area:api", "area:infra", "area:web", "P1", "P2", "bug", "docs:x"].map(label)
+
+  it("come first, with all their labels the repository has, and take them out of the other facets", () => {
+    const facets = labelFacets(items, [WHO, STAGE], known)
+    expect(facets.map((f) => [f.key, f.name ?? f.prefix, f.labels.map((l) => l.name)])).toEqual([
+      ["group:who", "Who", ["agent", "human"]],
+      // blocked isn't on any item, but the group still offers it.
+      ["group:stage", "Stage", ["doing", "blocked"]],
+      ["label:area", "area", ["area:api", "area:infra"]],
+      ["label:priority", null, ["P1", "P2"]],
+      ["label:other", null, ["bug"]],
+    ])
+  })
+
+  it("count prefixes over the repository's labels, so a facet doesn't come and go with the list", () => {
+    const one = [issue(1, ["area:api"])]
+    expect(labelFacets(one).map((f) => f.key)).toEqual(["label:other"])
+    expect(labelFacets(one, [], known).map((f) => f.key)).toEqual(["label:area"])
+  })
+
+  it("filter on 「无」: none of the facet's labels", () => {
+    const scheme = labelScheme(known.map((l) => l.name), [WHO, STAGE])
+    const numbers = (facets: Record<string, string[]>) => filterIssues(items, "", facets, null, scheme).map((i) => i.number)
+    expect(numbers({ "group:who": [NOBODY] })).toEqual([3, 4])
+    expect(numbers({ "group:who": ["agent", NOBODY] })).toEqual([1, 3, 4])
+    expect(numbers({ "label:area": [NOBODY] })).toEqual([3, 4])
+    expect(numbers({ "label:priority": [NOBODY], "group:stage": ["doing"] })).toEqual([3])
+  })
+
+  it("order a row's labels: priority, label groups, prefixed, the rest; the grouping's own left out", () => {
+    const scheme = labelScheme(known.map((l) => l.name), [WHO, STAGE])
+    const names = (hide: string | null) => rowLabels(["bug", "area:api", "doing", "agent", "P2"].map(label), scheme, hide).map((l) => l.name)
+    expect(names(null)).toEqual(["P2", "agent", "doing", "area:api", "bug"])
+    expect(names("label:area")).toEqual(["P2", "agent", "doing", "bug"])
+  })
+})
+
+describe("grouping", () => {
+  const items = [
+    issue(1, ["area:api", "agent", "P1"], { assignees: ["linjiejim"] }),
+    issue(2, ["area:api", "area:infra", "human", "P2"], { assignees: ["dave", "linjiejim"] }),
+    issue(3, ["area:infra", "human", "P3"]),
+    issue(4, ["human"], { linkedPrs: [{ number: 9, title: "", state: "open", isDraft: false, url: "" }] }),
+    issue(5, ["area:web", "agent", "P1"]),
+  ]
+  const scheme = labelScheme(
+    items.flatMap((i) => i.labels.map((l) => l.name)),
+    [WHO],
+  )
+  const ctx = { viewer: "linjiejim", scheme }
+  const shape = (groups: ReturnType<typeof groupIssues>) => groups!.map((g) => [g.label, g.items.map((i) => i.number)])
+
+  it("by priority: P0 first, then the ones without", () => {
+    expect(shape(groupIssues(items, "label:priority", ctx))).toEqual([
+      ["P1", [1, 5]],
+      ["P2", [2]],
+      ["P3", [3]],
+      ["Priority: none", [4]],
+    ])
+  })
+
+  it("by a prefix: by size, named without the prefix, an item in each of its groups", () => {
+    expect(shape(groupIssues(items, "label:area", ctx))).toEqual([
+      ["api", [1, 2]],
+      ["infra", [2, 3]],
+      ["web", [5]],
+      ["area: none", [4]],
+    ])
+  })
+
+  it("by a label group: in the group's order, whatever the counts", () => {
+    expect(shape(groupIssues(items, "group:who", ctx))).toEqual([
+      ["agent", [1, 5]],
+      ["human", [2, 3, 4]],
+    ])
+  })
+
+  it("by assignee: me first, nobody last", () => {
+    expect(shape(groupIssues(items, "assignee", ctx))).toEqual([
+      ["Me (linjiejim)", [1, 2]],
+      ["dave", [2]],
+      ["Nobody", [3, 4, 5]],
+    ])
+    expect(shape(groupIssues(items, "linked", ctx))).toEqual([
+      ["Has a pull request", [4]],
+      ["No pull request", [1, 2, 3, 5]],
+    ])
+  })
+
+  it("not at all without a grouping", () => {
+    expect(groupIssues(items, null, ctx)).toBeNull()
+  })
+
+  it("steps through each item once, skipping folded groups", () => {
+    const groups = groupIssues(items, "label:area", ctx)!
+    expect(shownOnce(groups, () => false).map((i) => i.number)).toEqual([1, 2, 3, 5, 4])
+    expect(shownOnce(groups, (v) => v === "area:api").map((i) => i.number)).toEqual([2, 3, 5, 4])
+  })
+
+  it("pull requests by review and checks, runs by workflow (the latest first)", () => {
+    const pr = (number: number, more: Partial<PullRequest>) =>
+      ({ number, author: "jim", labels: [], reviewRequests: [], checks: [], isDraft: false, reviewDecision: null, ...more }) as PullRequest
+    const check = (state: "success" | "failure") => ({ name: state, workflow: null, state, url: null, startedAt: null, completedAt: null })
+    const prs = [pr(1, { reviewDecision: "approved", checks: [check("success")] }), pr(2, { isDraft: true }), pr(3, { reviewDecision: "changesRequested", checks: [check("failure")] }), pr(4, {})]
+    const pctx = { viewer: null, scheme: labelScheme([]) }
+    expect(groupPrs(prs, "review", pctx)!.map((g) => [g.value, g.items.map((p) => p.number)])).toEqual([
+      ["changesRequested", [3]],
+      ["approved", [1]],
+      ["draft", [2]],
+      ["none", [4]],
+    ])
+    expect(groupPrs(prs, "ci", pctx)!.map((g) => [g.value, g.items.map((p) => p.number)])).toEqual([
+      ["failing", [3]],
+      ["passing", [1]],
+      ["none", [2, 4]],
+    ])
+    const runs = [run(3, { workflow: "Deploy" }), run(2, { workflow: "CI" }), run(1, { workflow: "Deploy" })]
+    expect(groupRuns(runs, "workflow")!.map((g) => [g.value, g.items.map((r) => r.id)])).toEqual([
+      ["Deploy", [3, 1]],
+      ["CI", [2]],
+    ])
+  })
+})
+
+describe("sortIssues", () => {
+  const items = [issue(1, ["P2"], { updatedAt: 30, createdAt: 1 }), issue(2, [], { updatedAt: 50, createdAt: 2 }), issue(3, ["P1"], { updatedAt: 10, createdAt: 3 }), issue(4, ["P2"], { updatedAt: 40, createdAt: 4 })]
+  const numbers = (list: Issue[]) => list.map((i) => i.number)
+  it("newest first, by update or by creation; or by priority, then newest", () => {
+    expect(numbers(sortIssues(items, "recent"))).toEqual([2, 4, 1, 3])
+    expect(numbers(sortIssues(items, "created"))).toEqual([4, 3, 2, 1])
+    expect(numbers(sortIssues(items, "priority"))).toEqual([3, 4, 1, 2])
+  })
+})
+
+describe("views", () => {
+  it("are the same whatever order the values were picked in", () => {
+    const a = { state: "open", facets: { "label:area": ["area:api", "area:web"], author: undefined }, group: "label:priority", sort: "recent" as const }
+    expect(sameShape(a, { ...a, facets: { "label:area": ["area:web", "area:api"] } })).toBe(true)
+    expect(sameShape(a, { ...a, group: null })).toBe(false)
+    expect(sameShape(a, { ...a, state: "closed" })).toBe(false)
+  })
+
+  it("set a section's state, facets, grouping and order, and remember where they came from", () => {
+    const view = { ...DEFAULT_GITHUB_VIEW, prs: { ci: ["failing"] } }
+    expect(shapePatch(view, "prs", { state: "closed", facets: {}, group: "ci", sort: "recent" }).shape?.prs?.group).toBeNull()
+    const merged = shapePatch(view, "prs", { state: "merged", facets: { ci: ["failing"], review: ["approved"] }, group: "author", sort: "created" }, "v1")
+    // Done pull requests have no checks to filter on.
+    expect(merged).toMatchObject({ prState: "merged", prs: { ci: undefined, review: ["approved"] }, shape: { prs: { view: "v1", group: "author", sort: "created" } } })
+    const after = shapeOf({ ...view, ...merged }, "prs")
+    expect(after).toMatchObject({ view: "v1", state: "merged", group: "author", sort: "created" })
+    expect(shapeOf(DEFAULT_GITHUB_VIEW, "issues")).toEqual({ view: "@all", state: "open", facets: {}, group: null, sort: "recent" })
+  })
+
+  it("built in: the ones about me only once gh says who I am", () => {
+    expect(builtinViews("issues", null).map((v) => v.id)).toEqual(["@all"])
+    expect(builtinViews("prs", "linjiejim").map((v) => v.id)).toEqual(["@all", "@review", "@mine"])
+    expect(builtinViews("actions", "linjiejim").map((v) => [v.id, v.state])).toEqual([["@all", ""]])
+  })
+
+  it("are read from config.json leaving out what doesn't fit", () => {
+    const board = readBoard({
+      labelGroups: {
+        "/p": [
+          { id: "who", name: "Who", labels: ["agent", "human", 3] },
+          { id: "who", name: "Again", labels: [] },
+          { id: "stage", name: "Stage", labels: ["doing", "agent"] },
+          { name: "no id" },
+        ],
+        "/q": "nonsense",
+      },
+      views: [
+        { id: "v1", name: "For agents", section: "issues", project: "/p", state: "open", facets: { "group:who": ["agent"], bad: "x" }, group: "label:priority", sort: "priority" },
+        { id: "v2", name: "Everywhere", section: "prs", state: "nope", sort: "sideways" },
+        { id: "@all", name: "Built in", section: "issues" },
+        { id: "v3", name: "Nowhere", section: "commits" },
+        { id: "v1", name: "Twice", section: "issues" },
+      ],
+    })
+    // A label is in one group only: the first.
+    expect(board.labelGroups).toEqual({ "/p": [{ id: "who", name: "Who", labels: ["agent", "human"] }, { id: "stage", name: "Stage", labels: ["doing"] }] })
+    expect(board.views).toEqual([
+      { id: "v1", name: "For agents", section: "issues", project: "/p", state: "open", facets: { "group:who": ["agent"] }, group: "label:priority", sort: "priority" },
+      { id: "v2", name: "Everywhere", section: "prs", project: null, state: "open", facets: {}, group: null, sort: "recent" },
+    ])
+    expect(readBoard(null)).toEqual({ labelGroups: {}, views: [] })
   })
 })
