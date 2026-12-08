@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, LayoutList, Pencil, Plus, Rows3, Save, Search, Tags, Trash2, Undo2, X } from "lucide-react"
-import { builtinViews, EMPTY_BOARD, isBuiltin, newId, sameShape, savedViews, SORTS, type Facets, type GhSection, type Grouping, type LabelGroup, type ListShape, type SavedView, type SortKey } from "@/lib/board"
+import { builtinViews, EMPTY_BOARD, isBuiltin, newId, sameShape, savedViews, SORTS, usesLabelGroups, type Facets, type GhSection, type Grouping, type LabelGroup, type ListShape, type SavedView, type SortKey } from "@/lib/board"
 import { updateBoard } from "@/lib/commands"
 import { t } from "@/lib/i18n"
 import { s as kit } from "@/lib/strings"
@@ -78,8 +78,9 @@ export function ViewMenu({
   const afterMenu = useRef<(() => void) | null>(null)
   const later = (start: () => void) => () => (afterMenu.current = start)
 
-  const groupBy = groupings.some((g) => g.key === shape.group) || !shape.group ? groupings : [...groupings, { key: shape.group, label: shape.group }]
-  const groupLabel = groupBy.find((g) => g.key === shape.group)?.label
+  const groupLabel = groupings.find((g) => g.key === shape.group)?.label
+  // Label groups are a project's own: a view that uses them can't be offered everywhere.
+  const local = usesLabelGroups(shape)
 
   const save = () => updateBoard((b) => ({ ...b, views: b.views.map((v) => (v.id === current.id ? { ...v, state: shape.state, facets: setFacets(shape.facets), group: shape.group, sort: shape.sort } : v)) }))
   const remove = () => {
@@ -140,7 +141,7 @@ export function ViewMenu({
             <DropdownMenuSubContent>
               <DropdownMenuRadioGroup value={shape.group ?? ""} onValueChange={(g) => onShape({ group: g || null })}>
                 <DropdownMenuRadioItem value="">{t("No grouping")}</DropdownMenuRadioItem>
-                {groupBy.map((g) => (
+                {groupings.map((g) => (
                   <DropdownMenuRadioItem key={g.key} value={g.key}>
                     <span className="min-w-0 truncate">{g.label}</span>
                   </DropdownMenuRadioItem>
@@ -167,7 +168,7 @@ export function ViewMenu({
             </DropdownMenuSub>
           )}
           <DropdownMenuSeparator />
-          {changed && mine && (
+          {changed && mine && !(local && current.project === null) && (
             <DropdownMenuItem onSelect={() => void save()}>
               <Save />
               <span className="min-w-0 truncate">{t("Save to “{name}”", { name: current.name })}</span>
@@ -211,6 +212,7 @@ export function ViewMenu({
           title={t("Save as a new view")}
           action={t("Save view")}
           initial={{ name: "", everywhere: false }}
+          local={local}
           onClose={() => setDialog(null)}
           onDone={async (name, everywhere) => {
             const view: SavedView = { id: newId("v"), name, section, project: everywhere ? null : projectId, state: shape.state, facets: setFacets(shape.facets), group: shape.group, sort: shape.sort }
@@ -223,6 +225,7 @@ export function ViewMenu({
           title={t("Edit view")}
           action={t("Save")}
           initial={{ name: current.name, everywhere: current.project === null }}
+          local={usesLabelGroups(current)}
           onClose={() => setDialog(null)}
           onDone={async (name, everywhere) => {
             await updateBoard((b) => ({ ...b, views: b.views.map((v) => (v.id === current.id ? { ...v, name, project: everywhere ? null : projectId } : v)) }))
@@ -247,17 +250,20 @@ function ViewDialog({
   title,
   action,
   initial,
+  local,
   onDone,
   onClose,
 }: {
   title: string
   action: string
   initial: { name: string; everywhere: boolean }
+  /** It uses this project's label groups: only this project can offer it. */
+  local: boolean
   onDone: (name: string, everywhere: boolean) => Promise<void>
   onClose: () => void
 }) {
   const [name, setName] = useState(initial.name)
-  const [everywhere, setEverywhere] = useState(initial.everywhere)
+  const [everywhere, setEverywhere] = useState(initial.everywhere && !local)
   const [busy, setBusy] = useState(false)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -276,11 +282,13 @@ function ViewDialog({
             <Field label={t("Name")}>
               <Input autoFocus value={name} maxLength={80} placeholder={t("For agents")} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <label className="flex items-start gap-2 text-body">
-              <Checkbox className="mt-0.5" checked={everywhere} onCheckedChange={(v) => setEverywhere(v === true)} />
+            <label className={cn("flex items-start gap-2 text-body", local && "text-faint-foreground")}>
+              <Checkbox className="mt-0.5" disabled={local} checked={everywhere} onCheckedChange={(v) => setEverywhere(v === true)} />
               <span>
                 {t("Offer it in every project")}
-                <span className="block text-caption text-faint-foreground">{t("Picked in one, it stays picked as you switch projects")}</span>
+                <span className="block text-caption text-faint-foreground">
+                  {local ? t("It uses this project's label groups, so it stays in this project") : t("Picked in one, it stays picked as you switch projects")}
+                </span>
               </span>
             </label>
           </DialogBody>

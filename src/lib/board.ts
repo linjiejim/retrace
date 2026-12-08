@@ -337,7 +337,8 @@ function byLabels<T extends { labels: Label[] }>(items: T[], key: string, scheme
   })
   const own = scheme.groups.find((g) => groupKey(g) === key)
   const priority = key === "label:priority"
-  const name = own ? own.name : priority ? t("Priority") : key.slice("label:".length)
+  // A prefix as its labels write it (`Area:`), not as the key keeps it.
+  const name = own ? own.name : priority ? t("Priority") : ([...colors.keys()].map((n) => PREFIX.exec(n)?.[1]).find(Boolean) ?? key.slice("label:".length))
   const order: Order = own ? listed(own.labels) : priority ? (a, b) => priorityOf(a) - priorityOf(b) : "count"
   const prefixed = !own && !priority && key !== "label:other"
   return arrange(groups, order, (v) => (v === NOBODY ? t("{name}: none", { name }) : prefixed ? unprefixed(v) : v), (v) => colors.get(v) ?? null)
@@ -404,6 +405,24 @@ export function groupPrs(items: PullRequest[], key: string | null, ctx: GroupCon
 }
 
 export const runGroupings = (): Grouping[] => [{ key: "workflow", label: t("Workflow") }]
+
+const GROUPING_NAME: Record<string, () => string> = {
+  assignee: () => t("Assignee"),
+  linked: () => t("Has a pull request"),
+  milestone: () => t("Milestone"),
+  review: () => t("Review"),
+  ci: () => t("Checks"),
+  author: () => t("Author"),
+  workflow: () => t("Workflow"),
+}
+
+/** A grouping's name when the list doesn't offer it (none of its labels here, a label group deleted). */
+export function groupingName(key: string, groups: LabelGroup[]): string {
+  if (key === "label:priority") return t("Priority")
+  if (key.startsWith("label:")) return key.slice("label:".length)
+  if (key.startsWith("group:")) return groups.find((g) => groupKey(g) === key)?.name ?? t("A deleted label group")
+  return GROUPING_NAME[key]?.() ?? key
+}
 
 /** Runs by workflow, the one that ran last first. */
 export function groupRuns(items: WorkflowRun[], key: string | null): Group<WorkflowRun>[] | null {
@@ -489,6 +508,9 @@ const facetText = (f: Facets) =>
     .map(([k, v]) => `${k}=${[...v!].sort().join(",")}`)
     .sort()
     .join("&")
+
+/** Whether a shape filters or groups by label groups, which are a project's own. */
+export const usesLabelGroups = (s: ListShape) => !!s.group?.startsWith("group:") || Object.entries(s.facets).some(([k, v]) => k.startsWith("group:") && !!v?.length)
 
 /** Whether two shapes show the same list (the order values were picked in aside). */
 export const sameShape = (a: ListShape, b: ListShape) => a.state === b.state && (a.group ?? null) === (b.group ?? null) && a.sort === b.sort && facetText(a.facets) === facetText(b.facets)

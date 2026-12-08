@@ -7,7 +7,7 @@ import { t } from "./i18n"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
 import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
-import { labelChanges, type Board } from "./board"
+import { labelChanges, readBoard, type Board } from "./board"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
 import { boardQuery, invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
@@ -376,16 +376,22 @@ let boardWrites: Promise<unknown> = Promise.resolve()
  */
 export function updateBoard(change: (board: Board) => Board): Promise<boolean> {
   const run = boardWrites.then(async () => {
-    const next = change(await queryClient.ensureQueryData(boardQuery))
+    const before = await queryClient.ensureQueryData(boardQuery)
+    const next = change(before)
     queryClient.setQueryData(boardQuery.queryKey, next)
-    await api.setBoard(next)
+    try {
+      await api.setBoard(next)
+    } catch (e) {
+      // Back to what config.json has (or had), before the next write in line builds on this one.
+      queryClient.setQueryData(boardQuery.queryKey, await api.board().then(readBoard, () => before))
+      throw e
+    }
   })
   boardWrites = run.catch(() => {})
   return run.then(
     () => true,
     (e) => {
       notify.error(message(e))
-      queryClient.invalidateQueries({ queryKey: boardQuery.queryKey })
       return false
     },
   )

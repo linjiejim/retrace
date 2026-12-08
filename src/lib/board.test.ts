@@ -7,6 +7,7 @@ import {
   filterPrs,
   filterRuns,
   groupIssues,
+  groupingName,
   groupPrs,
   groupRuns,
   issueTask,
@@ -25,6 +26,7 @@ import {
   sortIssues,
   togglePick,
   took,
+  usesLabelGroups,
   type LabelGroup,
 } from "./board"
 import type { GitHubView } from "./store"
@@ -333,6 +335,19 @@ describe("grouping", () => {
     ])
   })
 
+  it("names 「无」 after the prefix as the labels write it", () => {
+    const upper = [issue(1, ["Area:api"]), issue(2, ["Area:web"]), issue(3, [])]
+    const groups = groupIssues(upper, "label:area", { viewer: null, scheme: labelScheme(["Area:api", "Area:web"]) })!
+    expect(groups.map((g) => g.label)).toEqual(["api", "web", "Area: none"])
+  })
+
+  it("names a grouping the list doesn't offer", () => {
+    expect(groupingName("label:area", [WHO])).toBe("area")
+    expect(groupingName("group:who", [WHO])).toBe("Who")
+    expect(groupingName("group:gone", [WHO])).toBe("A deleted label group")
+    expect(groupingName("milestone", [])).toBe("Milestone")
+  })
+
   it("not at all without a grouping", () => {
     expect(groupIssues(items, null, ctx)).toBeNull()
   })
@@ -395,6 +410,14 @@ describe("views", () => {
     const after = shapeOf({ ...view, ...merged }, "prs")
     expect(after).toMatchObject({ view: "v1", state: "merged", group: "author", sort: "created" })
     expect(shapeOf(DEFAULT_GITHUB_VIEW, "issues")).toEqual({ view: "@all", state: "open", facets: {}, group: null, sort: "recent" })
+  })
+
+  it("that filter or group by a label group belong to their project", () => {
+    const base = { state: "open", facets: {}, group: null, sort: "recent" as const }
+    expect(usesLabelGroups(base)).toBe(false)
+    expect(usesLabelGroups({ ...base, group: "group:who" })).toBe(true)
+    expect(usesLabelGroups({ ...base, facets: { "group:who": [NOBODY] } })).toBe(true)
+    expect(usesLabelGroups({ ...base, facets: { "group:who": [] }, group: "label:area" })).toBe(false)
   })
 
   it("built in: the ones about me only once gh says who I am", () => {

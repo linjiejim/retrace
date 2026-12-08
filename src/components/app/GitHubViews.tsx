@@ -12,6 +12,7 @@ import {
   filterPrs,
   filterRuns,
   groupIssues,
+  groupingName,
   groupKey,
   groupPrs,
   groupRuns,
@@ -83,9 +84,13 @@ const repoName = (webUrl: string) => webUrl.replace(/^https:\/\/[^/]+\//, "")
 function useGitHubView(projectId: string | null) {
   const stored = useStore(prefs, (p) => (projectId ? p.github[projectId] : undefined))
   const view: GitHubView = { ...DEFAULT_GITHUB_VIEW, ...stored }
-  const setView = (patch: Partial<GitHubView>) => {
+  /** A change, or one worked out from the view as it is when applied (a toast's undo may come much later). */
+  const setView = (patch: Partial<GitHubView> | ((now: GitHubView) => Partial<GitHubView>)) => {
     if (!projectId) return
-    prefs.set((p) => ({ github: { ...p.github, [projectId]: { ...DEFAULT_GITHUB_VIEW, ...p.github[projectId], ...patch } } }))
+    prefs.set((p) => {
+      const now = { ...DEFAULT_GITHUB_VIEW, ...p.github[projectId] }
+      return { github: { ...p.github, [projectId]: { ...now, ...(typeof patch === "function" ? patch(now) : patch) } } }
+    })
   }
   return { view, setView }
 }
@@ -157,7 +162,7 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
 /** First in a GitHub section's second row, before the facets: open / closed (and merged). Changing it reads GitHub again. */
 function StateSwitch({ projectId, section }: { projectId: string; section: GhSection }) {
   const { view, setView } = useGitHubView(projectId)
-  const setState = (state: string) => setView(shapePatch(view, section, { ...shapeOf(view, section), state }))
+  const setState = (state: string) => setView((now) => shapePatch(now, section, { ...shapeOf(now, section), state }))
   if (section === "issues")
     return (
       <Segmented
@@ -259,7 +264,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   // The repository's labels: prefixes are counted over all of them, so the facets hold still.
   const known = useRepoLabels(projectId, section !== "actions").data
   const stored = shapeOf(view, section)
-  // Grouped by a label group deleted since: not grouped (the view keeps it, so it reads as changed).
+  // Grouped by a label group deleted since: the list isn't grouped; the menu still says what's kept.
   const shape = stored.group?.startsWith("group:") && !groups.some((g) => groupKey(g) === stored.group) ? { ...stored, group: null } : stored
   const [editingGroups, setEditingGroups] = useState(false)
 
@@ -293,7 +298,10 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   const isFolded = (value: string) => folded.has(foldKey(value))
   const toggleFold = (value: string) => {
     const key = foldKey(value)
-    setView({ folded: { ...view.folded, [section]: folded.has(key) ? [...folded].filter((k) => k !== key) : [...folded, key] } })
+    setView((now) => {
+      const list = now.folded?.[section] ?? []
+      return { folded: { ...now.folded, [section]: list.includes(key) ? list.filter((k) => k !== key) : [...list, key] } }
+    })
   }
   // The group's own labels are said by its header: the rows leave them out.
   const hide = shape.group && isLabelFacet(shape.group) ? shape.group : null
@@ -308,7 +316,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   // ---- views ----
   const pick = (v: SavedView) => {
-    setView(shapePatch(view, section, v, v.id))
+    setView((now) => shapePatch(now, section, v, v.id))
     // A view offered in every project stays picked as projects change, until another is picked.
     prefs.set((p) => {
       const follow = { ...p.ghFollow }
@@ -321,7 +329,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   useEffect(() => {
     if (!follow || shape.view === follow || !boardQ.isSuccess) return
     const v = board.views.find((x) => x.id === follow && x.section === section && x.project === null)
-    if (v) setView(shapePatch(view, section, v, v.id))
+    if (v) setView((now) => shapePatch(now, section, v, v.id))
     else
       prefs.set((p) => {
         const left = { ...p.ghFollow }
@@ -335,7 +343,9 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
     if (section === "prs") return prs.data?.state === "ok" ? filterPrs(prItems, "", v.facets, viewer, scheme).length : null
     return runs.data?.state === "ok" ? filterRuns(runItems, "", v.facets, viewer).length : null
   }
-  const groupings = section === "issues" ? issueGroupings(issueItems, labelList) : section === "prs" ? prGroupings(view.prState, labelList) : runGroupings()
+  const offered = section === "issues" ? issueGroupings(issueItems, labelList) : section === "prs" ? prGroupings(view.prState, labelList) : runGroupings()
+  // The grouping kept, even when this list doesn't offer it (no item has such labels, a label group deleted).
+  const groupings = !stored.group || offered.some((g) => g.key === stored.group) ? offered : [...offered, { key: stored.group, label: groupingName(stored.group, groups) }]
 
   // ↑ / ↓ (j / k) step through the list as shown, like the commits; the detail follows when open.
   // An item in two groups is stepped to where it shows first; folded groups are skipped.
@@ -374,10 +384,17 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
   const current = section === "issues" ? (issue !== null ? `i${issue}` : null) : section === "prs" ? (prRow !== null ? `p${prRow}` : null) : run !== null ? `r${run}` : null
   const keys = section === "issues" ? shownIssues.map((i) => `i${i.number}`) : section === "prs" ? shownPrs.map((p) => `p${p.number}`) : shownRuns.map((r) => `r${r.id}`)
   const nav = useRef<typeof keyNav.graph>(undefined)
+  // Which of an item's rows was clicked, when it is in several groups; null when stepped to.
+  const pickedIn = useRef<string | null>(null)
+  const open = (group: string | null, pick: () => void) => () => {
+    pickedIn.current = group
+    pick()
+  }
   // Gone with the list; only if no other view has taken the keys since.
   useEffect(() => () => void (keyNav.graph === nav.current && (keyNav.graph = undefined)), [])
   keyNav.graph = nav.current = (dir) => {
     if (!keys.length) return
+    pickedIn.current = null
     const at = current ? keys.indexOf(current) : -1
     const next = keys[at < 0 ? (dir > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, at + dir))]
     if (next === current) return
@@ -392,11 +409,13 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
     if (box.current) box.current.scrollTop = 0
   }, [shape.view, shape.group])
   useEffect(() => {
-    const row = current ? box.current?.querySelector<HTMLElement>(`[data-row="${current}"]`) : null
+    const rows = current ? [...(box.current?.querySelectorAll<HTMLElement>(`[data-row="${current}"]`) ?? [])] : []
+    // An item in two groups: the row clicked stays put; stepped to, its first row.
+    const row = rows.find((r) => pickedIn.current !== null && r.dataset.group === pickedIn.current) ?? rows[0]
     if (!row) return
     row.scrollIntoView({ block: "nearest" })
     // A row clicked before keeps focus: move it along, or its ring sits on the old row.
-    if (box.current?.contains(document.activeElement) && document.activeElement !== row) row.focus({ preventScroll: true })
+    if (box.current?.contains(document.activeElement) && !rows.some((r) => r === document.activeElement)) row.focus({ preventScroll: true })
   }, [current])
 
   const facetList = withSetFacets(
@@ -418,11 +437,11 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
             projectId={projectId}
             section={section}
             viewer={viewer}
-            shape={shape}
+            shape={stored}
             groupings={groupings}
             count={count}
             onPick={pick}
-            onShape={(change) => setView(shapePatch(view, section, { ...shape, ...change }))}
+            onShape={(change) => setView((now) => shapePatch(now, section, { ...shapeOf(now, section), ...change }))}
             onLabelGroups={section === "actions" ? undefined : () => setEditingGroups(true)}
             compact={barFit >= 4}
           />
@@ -437,7 +456,8 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
         </FilterBar>
       </div>
       {editingGroups && <LabelGroupsDialog projectId={projectId} onClose={() => setEditingGroups(false)} />}
-      <div ref={box} className="min-h-0 flex-1 overflow-y-auto p-1">
+      {/* Grouped: a row scrolled to stops under its group's header, not behind it. */}
+      <div ref={box} className={cn("min-h-0 flex-1 overflow-y-auto p-1", shape.group && "scroll-pt-7")}>
         {section === "issues" && (
           <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear}>
             <Grouped
@@ -447,7 +467,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
               {...fold}
               row={(i, group) => (
                 <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} labeling={labeling} onLabeling={setLabeling}>
-                  <IssueRow issue={i} labels={rowLabels(i.labels, scheme, hide)} current={issue === i.number} onOpen={() => pickIssue(i.number)} data-group={group ?? undefined} />
+                  <IssueRow issue={i} labels={rowLabels(i.labels, scheme, hide)} current={issue === i.number} onOpen={open(group, () => pickIssue(i.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
             />
@@ -463,7 +483,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
               {...fold}
               row={(p, group) => (
                 <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} labeling={labeling} onLabeling={setLabeling}>
-                  <PrRow pr={p} labels={rowLabels(p.labels, scheme, hide)} current={prRow === p.number} tree={treeOf(p)} onOpen={() => pickPr(p.number)} data-group={group ?? undefined} />
+                  <PrRow pr={p} labels={rowLabels(p.labels, scheme, hide)} current={prRow === p.number} tree={treeOf(p)} onOpen={open(group, () => pickPr(p.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
             />
@@ -486,7 +506,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
                 items={runList}
                 itemKey={(r) => r.id}
                 {...fold}
-                row={(r, group) => <RunRow run={r} grouped={group !== null} current={run === r.id} onOpen={() => pickRun(r.id)} data-group={group ?? undefined} />}
+                row={(r, group) => <RunRow run={r} grouped={group !== null} current={run === r.id} onOpen={open(group, () => pickRun(r.id))} data-group={group ?? undefined} />}
               />
               {runs.data && runs.data.total > runs.data.items.length && <More shown={runs.data.items.length} total={runs.data.total} url={`${webUrl}/actions`} />}
             </ListState>

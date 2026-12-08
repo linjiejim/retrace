@@ -532,4 +532,6 @@ export const zh: Record<string, string> = {
   "Assigned to me": "指派给我",
   "Label group name": "标签组名",
   "Delete label group": "删除标签组",
+  "A deleted label group": "已删除的标签组",
+  "It uses this project's label groups, so it stays in this project": "用了这个项目的标签组，只能在这个项目里用",
 }
