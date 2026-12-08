@@ -90,9 +90,12 @@ export function GraphPanel() {
   )
 }
 
-/** The row under the graph area's title row: which part of the section is shown. */
+/**
+ * The row under the graph area's title row: which part of the section is shown. Its first button's
+ * icon lines up with the first section's, which sits after the title row's drag handle.
+ */
 function SubBar({ children }: { children?: React.ReactNode }) {
-  return <div className="flex h-8 shrink-0 items-center border-b pl-1 pr-2">{children}</div>
+  return <div className="flex h-8 shrink-0 items-center border-b pl-3 pr-2">{children}</div>
 }
 
 // ---------- tabs ----------

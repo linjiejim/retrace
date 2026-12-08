@@ -73,7 +73,7 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
   ]
   return (
     // The kit's underline tabs, so they read apart from the trees and branches (buttons) under them.
-    <div role="tablist" data-tauri-drag-region aria-label={t("What the area shows")} className="ml-1.5 flex h-full shrink-0 items-stretch gap-4">
+    <div role="tablist" data-tauri-drag-region aria-label={t("What the area shows")} className="flex h-full shrink-0 items-stretch gap-4">
       {items.map((it) => {
         const on = it.id === section
         const failing = it.id === "actions" && red.length > 0
@@ -90,7 +90,7 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
               aria-label={name}
               onClick={() => showSection(it.id)}
               className={cn(
-                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xs px-0.5 text-body font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground",
+                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xs text-body font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground",
                 "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity after:duration-(--duration-fast)",
                 on && "text-foreground after:opacity-100",
               )}
@@ -250,7 +250,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b px-2 py-0.5">
+      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b py-0.5 pl-3 pr-2">
         {section !== "actions" && (
           <>
             <StateSwitch projectId={projectId} section={section} />
@@ -488,8 +488,9 @@ function More({ shown, total, url }: { shown: number; total: number | null; url:
 
 // ---------- rows ----------
 
+// The icon in the same column as the sections and the second row's first button (20px in).
 const rowClass = (current?: boolean) =>
-  cn("flex w-full items-start gap-2.5 rounded-sm px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent", current && "bg-selected hover:bg-selected")
+  cn("flex w-full items-start gap-2.5 rounded-sm py-1 pl-4 pr-2 text-left hover:bg-accent focus-visible:bg-accent", current && "bg-selected hover:bg-selected")
 
 function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateReason">; className?: string }) {
   const c = cn("size-4 shrink-0", className)
