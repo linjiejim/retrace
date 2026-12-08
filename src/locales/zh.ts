@@ -287,6 +287,7 @@ export const zh: Record<string, string> = {
   "This file can't be previewed.": "这个文件不能预览。",
   "This file changed in the selected version: switch to Changes and see its diff": "这个文件在选中的版本里有改动：切回改动，看它的 diff",
   "This project has no GitHub remote": "这个项目没有 GitHub 远程仓库",
+  "This project has no {section} section": "这个项目没有「{section}」这一段",
   "Tree": "树形",
   "Type changed": "类型变化",
   "Uncommitted changes": "未提交的改动",

@@ -2,8 +2,8 @@
 // follow the stores both ways.
 
 import { api, inTauri } from "./api"
-import { run, runExt, selectProject, type CommandId } from "./commands"
-import { accelerator, appName, extensions, updaterEnabled } from "./extensions"
+import { run, runExt, runSection, selectProject, type CommandId } from "./commands"
+import { accelerator, appName, extensions, extSections, sectionAccelerator, updaterEnabled } from "./extensions"
 import { PINNED, sections } from "./groups"
 import { t } from "./i18n"
 import { queryClient } from "./query"
@@ -86,6 +86,10 @@ export async function installMenu(): Promise<() => void> {
   const hostItems = extra.length
     ? [...(await Promise.all(extra.map((c) => MenuItem.new({ id: `ext:${c.id}`, text: c.label, accelerator: c.accelerator, action: () => runExt(c) })))), await sep()]
     : []
+  // … and its sections follow Actions, on ⌘5 onwards.
+  const sectionItems = await Promise.all(
+    extSections().map((s, i) => MenuItem.new({ id: `section:${s.id}`, text: s.label, accelerator: sectionAccelerator(i), action: () => runSection(s.id) })),
+  )
 
   const windowMenu = await Submenu.new({
     text: t("Window"),
@@ -145,6 +149,7 @@ export async function installMenu(): Promise<() => void> {
           await item("showIssues", "Issues"),
           await item("showPrs", "Pull Requests"),
           await item("showActions", "Actions"),
+          ...sectionItems,
           await sep(),
           await check("toggleProjects", "Show Projects"),
           await check("toggleDiff", "Show Diff"),

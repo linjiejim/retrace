@@ -4,7 +4,8 @@ import type { Overview, PullRequest, Trunk } from "./types"
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
 
-const { clickFile, commands, currentSection, openFile, openPullRequest, pickIssue, pickPr, pickRow, refreshGitHub, showPr, showRun, showSection } = await import("./commands")
+const { clickFile, commands, currentSection, openFile, openPullRequest, pickIssue, picked, pickItem, pickPr, pickRow, refreshGitHub, selectProject, showBranch, showItem, showPr, showRun, showSection, stepItem } = await import("./commands")
+const { setExtensions } = await import("./extensions")
 const { queryClient } = await import("./query")
 const { branchOfTab, buildTabs, compareOf, prRemote } = await import("@/hooks/queries")
 const { ui } = await import("./store")
@@ -253,5 +254,101 @@ describe("GitHub sections", () => {
     const keys = spy.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])
     expect(keys).toEqual(expect.arrayContaining(["pulls", "pull", "issues", "issue", "runs", "run", "trunkRuns"]))
     spy.mockRestore()
+  })
+})
+
+describe("a host app's sections", () => {
+  const github = (webUrl: string | null, extra: Partial<Overview> = {}) =>
+    queryClient.setQueryData(["overview", "/repo"], { webUrl, trees: [], branches: [], ...extra } as unknown as Overview)
+  const rows = ["t1", "t2", "t3"]
+  const tasks = {
+    id: "tasks",
+    label: "任务",
+    icon: () => null,
+    // Only projects whose GitHub repository is o/r.
+    available: (p: { repo: string | null }) => p.repo === "o/r",
+    List: () => null,
+    Detail: () => null,
+    keys: () => rows,
+    describe: (_: unknown, key: string) => ({ title: `Thread ${key}`, url: null }),
+  }
+  beforeEach(() => setExtensions({ sections: [tasks] }))
+  afterAll(() => setExtensions({}))
+
+  it("is shown only in a project the host says has it, the commits otherwise", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo" })
+    expect(showSection("tasks")).toBe(true)
+    expect(currentSection()).toBe("tasks")
+    github("https://github.com/o/other")
+    expect(currentSection()).toBe("commits")
+    expect(showSection("tasks")).toBe(false)
+    // Not read yet: assumed there, like the GitHub ones.
+    queryClient.clear()
+    expect(currentSection()).toBe("tasks")
+  })
+
+  it("picks a row and opens the detail, closes it on a second click, and comes back as it was left", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo" })
+    showSection("tasks")
+    expect(picked("tasks")).toBe(false)
+    commands.toggleDiff()
+    expect(ui.get().diffOpen).toBe(false)
+    pickItem("tasks", "t2")
+    expect(ui.get()).toMatchObject({ picks: { tasks: "t2" }, diffOpen: true })
+    expect(picked("tasks")).toBe(true)
+    pickItem("tasks", "t2")
+    expect(ui.get()).toMatchObject({ picks: {}, diffOpen: false })
+    pickItem("tasks", "t3")
+    showSection("commits")
+    showSection("tasks")
+    expect(ui.get()).toMatchObject({ section: "tasks", picks: { tasks: "t3" }, diffOpen: true })
+    selectProject("/other")
+    expect(ui.get().picks).toEqual({})
+  })
+
+  it("steps through the rows as the host lists them", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", section: "tasks" })
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, 1)
+    expect(ui.get().picks.tasks).toBe("t1")
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, 1)
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, 1)
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, 1)
+    expect(ui.get().picks.tasks).toBe("t3")
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, -1)
+    expect(ui.get().picks.tasks).toBe("t2")
+    // Gone from the list (filtered out): ↑ starts again from the bottom.
+    ui.set({ picks: { tasks: "gone" } })
+    stepItem(tasks, { id: "/repo", repo: "o/r" }, -1)
+    expect(ui.get().picks.tasks).toBe("t3")
+  })
+
+  it("shows a row from elsewhere (Jimmy's strip) in its section", () => {
+    github("https://github.com/o/r")
+    ui.set({ projectId: "/repo", selection: { kind: "commit", hash: "abc" }, diffOpen: false })
+    expect(showItem("tasks", "t1")).toBe(true)
+    expect(ui.get()).toMatchObject({ section: "tasks", picks: { tasks: "t1" }, diffOpen: true })
+    github(null)
+    expect(showItem("tasks", "t2")).toBe(false)
+  })
+
+  it("opens a branch: its worktree's tab, a local branch, one on a remote; false when it isn't here", () => {
+    github("https://github.com/o/r", {
+      trees: [{ path: "/repo-wt", branch: "feat/a", head: "h", isMain: false, bare: false, locked: false, prunable: false }],
+      branches: [
+        { name: "feat/b", tip: "b", remote: false },
+        { name: "origin/feat/c", tip: "c", remote: true },
+      ],
+    })
+    ui.set({ projectId: "/repo", section: "tasks", selection: { kind: "commit", hash: "abc" } })
+    expect(showBranch("feat/a")).toBe(true)
+    expect(ui.get()).toMatchObject({ section: "commits", tabs: { "/repo": "tree:/repo-wt" }, selection: null })
+    expect(showBranch("feat/b")).toBe(true)
+    expect(ui.get()).toMatchObject({ tabs: { "/repo": "branch:feat/b" }, branchTabs: { "/repo": ["feat/b"] } })
+    expect(showBranch("feat/c")).toBe(true)
+    expect(ui.get().tabs["/repo"]).toBe("branch:origin/feat/c")
+    expect(showBranch("feat/d")).toBe(false)
   })
 })

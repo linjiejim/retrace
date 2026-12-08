@@ -5,6 +5,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
 
 const { currentContext, readContext, repoOf, subscribeContext } = await import("./context")
 const { queryClient } = await import("./query")
+const { setExtensions } = await import("./extensions")
 const { ui } = await import("./store")
 const initial = ui.get()
 
@@ -82,6 +83,40 @@ describe("what the main window has selected", () => {
     queryClient.setQueryData(["run", ID, 99], run)
     ui.set({ section: "actions", run: 99 })
     expect(readContext().run).toEqual({ id: 99, number: 57, title: "fix ci", workflow: "CI", url: "https://github.com/jim/app/actions/runs/99" })
+  })
+
+  it("names the row picked in a host section as the host describes it", () => {
+    const titles: Record<string, string> = { t1: "Add the panel" }
+    setExtensions({
+      sections: [
+        {
+          id: "tasks",
+          label: "Tasks",
+          icon: () => null,
+          available: (p) => !!p.repo,
+          List: () => null,
+          Detail: () => null,
+          keys: () => ["t1"],
+          describe: (_, key) => (titles[key] ? { title: titles[key], url: `https://t3.example/${key}` } : undefined),
+        },
+      ],
+    })
+    try {
+      ui.set({ section: "tasks", picks: { tasks: "t1" } })
+      expect(readContext()).toMatchObject({ section: "tasks", item: { section: "tasks", key: "t1", title: "Add the panel", url: "https://t3.example/t1" } })
+      // Not known to the host (yet): the key alone.
+      ui.set({ picks: { tasks: "t9" } })
+      expect(readContext().item).toEqual({ section: "tasks", key: "t9", title: "", url: null })
+      ui.set({ picks: {} })
+      expect(readContext().item).toBeUndefined()
+      // A project without the section shows its commits: nothing picked there.
+      queryClient.setQueryData(["overview", ID], overview(null))
+      ui.set({ picks: { tasks: "t1" } })
+      expect(readContext()).toMatchObject({ section: "commits" })
+      expect(readContext().item).toBeUndefined()
+    } finally {
+      setExtensions({})
+    }
   })
 
   it("has no GitHub parts for a project without a GitHub remote", () => {

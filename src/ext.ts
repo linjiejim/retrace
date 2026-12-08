@@ -40,6 +40,53 @@ export interface RetraceExtensions {
   disable?: { updater?: boolean }
   /** Extra groups in the settings dialog, before Updates: the host renders the rows (`SettingRow` from `@/components/ui/settings`). */
   settings?: ExtSettings[]
+  /** Sections of the graph area after Commits · Issues · PRs · Actions, on ⌘5 onwards (menu bar's View menu and the page). */
+  sections?: ExtSection[]
+  /** A mark at the right end of each row in the projects list (hidden while the row is hovered, like its others). */
+  projectBadge?: ComponentType<{ project: ExtProject }>
+}
+
+/** A project as a host section sees it: its folder (the id) and its GitHub `owner/name` (null without a GitHub remote, or not read yet). */
+export interface ExtProjectRef {
+  id: string
+  repo: string | null
+}
+
+/** A row of the projects list: the project and its name. */
+export interface ExtProject extends ExtProjectRef {
+  name: string
+}
+
+/**
+ * A section of the graph area. Retrace keeps what is picked in it (a row's key, per section, reset
+ * when the project changes): clicking a row picks it and opens the detail, clicking it again closes
+ * it, ↑ / ↓ (j / k) step through `keys`, → and Enter open the detail, ⌘D toggles it, F focuses it.
+ */
+export interface ExtSection {
+  /** Unique, and not one of the built-in four: also `RetraceContext.section` while it's shown. */
+  id: string
+  /** The tab's text, as shown (the host translates it). */
+  label: string
+  /** The tab's icon (a lucide icon). */
+  icon: ComponentType<{ className?: string }>
+  /** Whether a project has this section; without it the project shows its commits. `repo` is null without a GitHub remote. */
+  available: (project: ExtProjectRef) => boolean
+  /** A hook, called while the tab shows: the number on it; `alert` colours it, `hint` says why (tooltip and screen readers). Undefined: no number. */
+  useCount?: (project: ExtProjectRef) => { n: number; alert?: boolean; hint?: string } | undefined
+  /** The list under the header rows; it shows `picked` as the current row and calls `onPick` when a row is clicked. */
+  List: ComponentType<{ project: ExtProjectRef; picked: string | null; onPick: (key: string) => void }>
+  /** The detail area while it's open; `close` is Retrace's focus and close buttons, for the end of its header. */
+  Detail: ComponentType<{ project: ExtProjectRef; picked: string | null; close: ReactNode }>
+  /** The end of the title row (a GitHub section has its filter, refresh and GitHub link there). */
+  Tools?: ComponentType<{ project: ExtProjectRef }>
+  /** The row under the title row (a GitHub section has its view, state and facets there). */
+  Filters?: ComponentType<{ project: ExtProjectRef }>
+  /** The rows' keys as listed now, top to bottom, for ↑ / ↓. Read from what the host already has; called on each key press. */
+  keys: (project: ExtProjectRef) => string[]
+  /** The picked row's title and address, for `currentContext()` (as far as known; never fetch for it). */
+  describe?: (project: ExtProjectRef, key: string) => { title: string; url: string | null } | undefined
+  /** The changes column stays: false (the default) hides it, as in Issues and Actions. */
+  changes?: boolean
 }
 
 /** A group in the settings dialog. */
@@ -56,15 +103,22 @@ export interface ExtSettings {
  * What the main window has selected: the project (its GitHub `owner/name` and web address when it
  * has a GitHub remote), the section of the graph area, and what is open there. A commit or a branch
  * only while its diff is open, or a branch tab or linked worktree being shown; an issue, a pull
- * request or a run while it is picked. Titles are filled in as far as they have loaded ("" until then).
+ * request, a run or a host section's row (`item`, named by its `describe`) while it is picked.
+ * Titles are filled in as far as they have loaded ("" until then).
  */
 export type { SelectionContext as RetraceContext } from "@/lib/context"
 
 /** The selection now; the same object until it changes (fits `useSyncExternalStore`). Never asks the backend. */
 export { currentContext, subscribeContext } from "@/lib/context"
 
-/** Show a project, as clicking it in the projects list does. */
-export { selectProject } from "@/lib/commands"
+/**
+ * Jumps, for a host's own buttons. `selectProject`: a project, as clicking it in the projects list
+ * does. `showSection`: a section, as ⌘1–⌘5 do (false when the project hasn't it: a toast says so).
+ * `showItem`: a host section's row, picked with its detail open. `showPr`: a pull request of this
+ * project in the PR section. `showBranch`: a branch's commits (its worktree's tab, or a branch tab;
+ * false when the project hasn't the branch, locally or on a remote).
+ */
+export { selectProject, showBranch, showItem, showPr, showSection } from "@/lib/commands"
 
 /**
  * Where tooltips, popovers, menus and selects open: the page's body unless set. A floating panel

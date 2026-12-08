@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
-import { addPaths, closeDiff, currentSection, openLink, openPullRequest, run, runExt, selectProject } from "@/lib/commands"
-import { pageKeys, updaterEnabled } from "@/lib/extensions"
+import { addPaths, closeDiff, currentSection, openLink, openPullRequest, picked, run, runExt, runSection, selectProject } from "@/lib/commands"
+import { extSection, pageKeys, updaterEnabled } from "@/lib/extensions"
 import { keyNav } from "@/lib/keys"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
@@ -111,7 +111,7 @@ export default function App() {
       if (typing || document.querySelector("[role=dialog], [role=menu]")) return
       if (command) {
         e.preventDefault()
-        return run(command.builtin)
+        return "section" in command ? runSection(command.section) : run(command.builtin)
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")
@@ -120,8 +120,9 @@ export default function App() {
         return keyNav.labels()
       }
       const section = currentSection()
-      // Issues and runs have no file list: ↑ / ↓ always step through the list itself.
-      const noFiles = section === "issues" || section === "actions"
+      // Issues and runs have no file list (nor a host's section, unless it keeps the changes): ↑ / ↓ always step through the list itself.
+      const host = extSection(section)
+      const noFiles = section === "issues" || section === "actions" || (!!host && !host.changes)
       const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0
       if (dir) {
         e.preventDefault()
@@ -129,8 +130,9 @@ export default function App() {
       }
       const open = e.key === "ArrowRight" || e.key === "Enter"
       if (e.key === "Enter" && section !== "commits" && e.target instanceof HTMLElement) {
-        // Enter on a list row opens that row (a click would close it when it's already shown).
-        const row = e.target.closest<HTMLElement>("[data-row]")?.dataset.row
+        // Enter on a list row opens that row (a click would close it when it's already shown); a
+        // host's rows are its own buttons.
+        const row = host ? undefined : e.target.closest<HTMLElement>("[data-row]")?.dataset.row
         if (row) {
           e.preventDefault()
           const n = Number(row.slice(1))
@@ -148,7 +150,7 @@ export default function App() {
       // … and nothing to step into: → opens the detail.
       if (open && noFiles) {
         e.preventDefault()
-        if (section === "issues" ? s.issue !== null : s.run !== null) ui.set({ diffOpen: true })
+        if (picked(section)) ui.set({ diffOpen: true })
         return
       }
       // In the PR section ↑ / ↓ only move to a row; → opens it, then steps into its files like a commit.
@@ -193,7 +195,8 @@ export default function App() {
   // Issues and runs have no files, nor does the PR section before a pull request is opened.
   const section = useSection()
   const prOpen = useStore(ui, (s) => !!s.projectId && !!s.tabs[s.projectId]?.startsWith("pr:"))
-  const noChanges = section === "issues" || section === "actions" || (section === "prs" && !prOpen)
+  const host = extSection(section)
+  const noChanges = section === "issues" || section === "actions" || (section === "prs" && !prOpen) || (!!host && !host.changes)
   const hidden = useMemo(
     () => [...(collapsed ? (["projects"] as const) : []), ...(diffOpen ? [] : (["diff"] as const)), ...(noChanges ? (["changes"] as const) : [])],
     [collapsed, diffOpen, noChanges],

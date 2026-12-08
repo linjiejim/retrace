@@ -4,6 +4,8 @@
 
 import type { InfiniteData } from "@tanstack/react-query"
 import { currentSection, isPrTab } from "./commands"
+import { extSection } from "./extensions"
+import { repoOf } from "./github"
 import { queryClient } from "./query"
 import { ui } from "./store"
 import type { HistoryPage, IssueDetail, Issues, Overview, Project, ProjectSummary, PullRequest, PullRequests, RunDetail, WorkflowRuns } from "./types"
@@ -17,13 +19,11 @@ export interface SelectionContext {
   pr?: { number: number; title: string; url: string }
   issue?: { number: number; title: string; url: string }
   run?: { id: number; number: number; title: string; workflow: string; url: string }
+  /** What is picked in a host section: its row's key, and its title and address as far as the host knows them. */
+  item?: { section: string; key: string; title: string; url: string | null }
 }
 
-/** `owner/name` of a repository's web address (`https://github.com/owner/name`); null for anything else. */
-export function repoOf(webUrl: string | null | undefined): string | null {
-  const m = webUrl ? /^https?:\/\/[^/]+\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(webUrl) : null
-  return m ? `${m[1]}/${m[2]}` : null
-}
+export { repoOf }
 
 const cached = <T>(key: unknown[]) => queryClient.getQueryData<T>(key)
 
@@ -98,6 +98,9 @@ export function readContext(): SelectionContext {
   }
   const prTab = isPrTab() ? Number((s.tabs[id] ?? "").slice(3)) : null
   if (prTab && (section === "prs" || section === "commits")) ctx.pr = pullRequest(id, prTab, webUrl)
+  const host = extSection(section)
+  const key = host ? s.picks[host.id] : undefined
+  if (host && key) ctx.item = { section: host.id, key, title: "", url: null, ...host.describe?.({ id, repo: repoOf(webUrl) }, key) }
   if (section === "commits") {
     if (s.diffOpen && s.selection?.kind === "commit") ctx.commit = { hash: s.selection.hash, subject: commitSubject(id, s.selection.hash) }
     const branch = prTab ? undefined : branchOf(id, ov)
