@@ -4,6 +4,7 @@ import * as React from "react"
 import { ContextMenu as MenuPrimitive } from "radix-ui"
 import { Check, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { usePortalContainer } from "./layer"
 import { DropdownMenuShortcut, menuClass, type MenuParts } from "@/components/ui/dropdown-menu"
 
 /*
@@ -21,7 +22,7 @@ export const ContextMenuShortcut = DropdownMenuShortcut
 
 export function ContextMenuContent({ className, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.Content collisionPadding={8} className={cn(menuClass.content, className)} {...props} />
     </MenuPrimitive.Portal>
   )
@@ -65,7 +66,7 @@ export function ContextMenuSubTrigger({ className, children, ...props }: React.C
 
 export function ContextMenuSubContent({ className, sideOffset = 4, alignOffset = -4, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.SubContent
         sideOffset={sideOffset}
         alignOffset={alignOffset}

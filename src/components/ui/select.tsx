@@ -4,6 +4,7 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 import { Check, ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { usePortalContainer } from "./layer"
 import { s } from "@/lib/strings"
 import { useFieldControl } from "@/components/ui/field"
 import { controlClass } from "@/components/ui/input"
@@ -75,7 +76,7 @@ export function Select(
 
 export function SelectContent({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={usePortalContainer()}>
       <SelectPrimitive.Content
         position="popper"
         sideOffset={4}

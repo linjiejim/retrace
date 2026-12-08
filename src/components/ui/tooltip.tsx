@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
+import { usePortalContainer } from "./layer"
 
 // Radix throws when a Tooltip has no provider above it; this lets Tooltip bring its own.
 const HasProvider = React.createContext(false)
@@ -37,7 +38,7 @@ export function Tooltip({
   const tip = (
     <TooltipPrimitive.Root {...props}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Portal container={usePortalContainer()}>
         <TooltipPrimitive.Content
           side={side}
           sideOffset={6}
