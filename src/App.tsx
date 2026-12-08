@@ -118,6 +118,10 @@ export default function App() {
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")
+      if (e.key.toLowerCase() === "l" && keyNav.labels) {
+        e.preventDefault()
+        return keyNav.labels()
+      }
       const section = currentSection()
       // Issues and runs have no file list: ↑ / ↓ always step through the list itself.
       const noFiles = section === "issues" || section === "actions"

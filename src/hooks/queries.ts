@@ -147,6 +147,10 @@ export const useIssues = (id: string | null, state: "open" | "closed", enabled: 
 export const useIssue = (id: string | null, n: number | null) =>
   useQuery({ queryKey: ["issue", id, n], queryFn: () => api.issue(id!, n!), enabled: !!id && !!n, staleTime: 60_000 })
 
+/** The repository's labels for the picker: they change rarely, so stale after five minutes. */
+export const useRepoLabels = (id: string | null, enabled: boolean) =>
+  useQuery({ queryKey: ["repoLabels", id], queryFn: () => api.repoLabels(id!), enabled: enabled && !!id, staleTime: 300_000 })
+
 /** While `watch` (the Actions section is shown) and a run is still going: read again every 15 seconds. */
 export const useRuns = (id: string | null, enabled: boolean, watch: boolean) =>
   useQuery({

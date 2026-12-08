@@ -7,7 +7,8 @@ import { t } from "./i18n"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
 import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
-import type { Overview, Project } from "./types"
+import { labelChanges } from "./board"
+import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
 import { invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
 import { notify } from "@/components/ui/toast"
@@ -214,7 +215,42 @@ async function openOnGitHub() {
 
 /** Everything read from GitHub for a project, read again (job logs don't change). */
 export function refreshGitHub(id: string) {
-  for (const key of ["pulls", "pull", "issues", "issue", "runs", "run", "trunkRuns", "ghViewer"]) queryClient.invalidateQueries({ queryKey: [key, id] })
+  for (const key of ["pulls", "pull", "issues", "issue", "runs", "run", "trunkRuns", "ghViewer", "repoLabels"]) queryClient.invalidateQueries({ queryKey: [key, id] })
+}
+
+/** An issue's or a pull request's labels, wherever they are on screen: the lists, its detail, its PR card. */
+function showLabels(id: string, number: number, labels: Label[]) {
+  const item = <T extends { number: number; labels: Label[] }>(x: T): T => (x.number === number ? { ...x, labels } : x)
+  const list = <T extends { items: { number: number; labels: Label[] }[] }>(d: T | undefined) => (d && d.items.some((x) => x.number === number) ? { ...d, items: d.items.map(item) } : d)
+  queryClient.setQueriesData<Issues>({ queryKey: ["issues", id] }, list)
+  queryClient.setQueriesData<PullRequests>({ queryKey: ["pulls", id] }, list)
+  queryClient.setQueryData<IssueDetail>(["issue", id, number], (d) => (d ? { ...d, issue: { ...d.issue, labels } } : d))
+  queryClient.setQueryData<PullRequest>(["pull", id, number], (d) => (d ? { ...d, labels } : d))
+}
+
+/**
+ * Sends what the label picker changed to GitHub. The labels show at once; when GitHub says no they
+ * go back, and the lists are read again (part of it may have gone through).
+ */
+export async function changeLabels(id: string, number: number, before: Label[], picked: string[], known: Label[]) {
+  const { add, remove } = labelChanges(
+    before.map((l) => l.name),
+    picked,
+  )
+  if (!add.length && !remove.length) return
+  const byName = new Map([...known, ...before].map((l) => [l.name, l]))
+  showLabels(
+    id,
+    number,
+    picked.map((n) => byName.get(n) ?? { name: n, color: null, description: null }),
+  )
+  try {
+    showLabels(id, number, await api.setLabels(id, number, add, remove))
+  } catch (e) {
+    showLabels(id, number, before)
+    notify.error(message(e))
+    for (const key of ["issues", "issue", "pulls", "pull"]) queryClient.invalidateQueries({ queryKey: [key, id] })
+  }
 }
 
 export async function addPaths(paths: string[]) {

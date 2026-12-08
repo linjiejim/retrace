@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useIsFetching, useQueries } from "@tanstack/react-query"
-import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, MessageSquare, RefreshCw, Search, Workflow, X, type LucideIcon } from "lucide-react"
+import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
 import { api } from "@/lib/api"
 import { activePrs, byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelFacets, ME, NOBODY, runTask, took, type Facets } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button, IconButton } from "@/components/ui/button"
 import { Callout } from "@/components/ui/callout"
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { CopyButton } from "@/components/ui/copy-button"
 import { DetailList } from "@/components/ui/drawer"
 import { FacetFilter, facetCount, type Facet } from "@/components/ui/facet-filter"
@@ -28,6 +29,7 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { Fit } from "@/hooks/use-fit-level"
 import { inRepo } from "@/lib/github"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
+import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
 
 // The graph area's GitHub sections (issues, pull requests, Actions runs) and their details, which
 // show where a commit's diff does. Everything is read through the user's gh, read-only.
@@ -221,6 +223,19 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   // ↑ / ↓ (j / k) step through the list as shown, like the commits; the detail follows when open.
   const prRow = prCursor ?? shownPr
+  // The row whose labels are being picked (L, or 「标签…」 in its menu).
+  const [labeling, setLabeling] = useState<number | null>(null)
+  const labelKey = useRef<typeof keyNav.labels>(undefined)
+  useEffect(() => () => void (keyNav.labels === labelKey.current && (keyNav.labels = undefined)), [])
+  keyNav.labels = labelKey.current =
+    section === "actions"
+      ? undefined
+      : () => {
+          // Only a row in the list as shown: the picker opens under it.
+          const n = section === "issues" ? issue : prRow
+          const shown = section === "issues" ? issueList.some((i) => i.number === n) : prList.some((p) => p.number === n)
+          if (n !== null && shown) setLabeling(n)
+        }
   const current = section === "issues" ? (issue !== null ? `i${issue}` : null) : section === "prs" ? (prRow !== null ? `p${prRow}` : null) : run !== null ? `r${run}` : null
   const keys = section === "issues" ? issueList.map((i) => `i${i.number}`) : section === "prs" ? prList.map((p) => `p${p.number}`) : runList.map((r) => `r${r.id}`)
   const nav = useRef<typeof keyNav.graph>(undefined)
@@ -265,7 +280,9 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
             <ul>
               {issueList.map((i) => (
                 <li key={i.number}>
-                  <IssueRow issue={i} current={issue === i.number} onOpen={() => pickIssue(i.number)} />
+                  <LabeledRow projectId={projectId} row={`i${i.number}`} item={i} labeling={labeling} onLabeling={setLabeling}>
+                    <IssueRow issue={i} current={issue === i.number} onOpen={() => pickIssue(i.number)} />
+                  </LabeledRow>
                 </li>
               ))}
             </ul>
@@ -277,7 +294,9 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
             <ul>
               {prList.map((p) => (
                 <li key={p.number}>
-                  <PrRow pr={p} current={prRow === p.number} tree={treeOf(p)} onOpen={() => pickPr(p.number)} />
+                  <LabeledRow projectId={projectId} row={`p${p.number}`} item={p} labeling={labeling} onLabeling={setLabeling}>
+                    <PrRow pr={p} current={prRow === p.number} tree={treeOf(p)} onOpen={() => pickPr(p.number)} />
+                  </LabeledRow>
                 </li>
               ))}
             </ul>
@@ -499,28 +518,59 @@ function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateRe
   return <CircleCheck aria-label={t("Closed as completed")} className={cn(c, "text-primary")} />
 }
 
-/** A label as GitHub colours it: the colour is the user's, so only on a dot; the text stays in theme colours. */
-function LabelChip({ label, compact }: { label: Label; compact?: boolean }) {
+/**
+ * An issue's or a pull request's row with its menu (标签…, 在 GitHub 打开), and the label picker
+ * that L or the menu opens under it.
+ */
+function LabeledRow({
+  projectId,
+  row,
+  item,
+  labeling,
+  onLabeling,
+  children,
+}: {
+  projectId: string
+  row: string
+  item: { number: number; labels: Label[]; url: string }
+  labeling: number | null
+  onLabeling: (n: number | null) => void
+  children: React.ReactElement
+}) {
+  // Picking 「标签…」: the menu mustn't take focus back to the row, the picker has it.
+  const toPicker = useRef(false)
+  const n = item.number
+  // The row places the picker; found when it opens, so the row itself stays as it is.
+  const anchor = useMemo(() => ({ get current() { return document.querySelector<HTMLElement>(`[data-row="${row}"]`) } }), [row])
   return (
-    <span
-      title={label.description ?? undefined}
-      className={cn("inline-flex shrink-0 items-center gap-1 rounded-sm border text-caption text-muted-foreground", compact ? "h-[18px] max-w-[140px] px-1" : "h-5 max-w-[200px] px-1.5")}
-    >
-      {/* design-allow: a label's own colour from GitHub, as data */}
-      {label.color && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `#${label.color}` }} />}
-      <span className="truncate">{label.name}</span>
-    </span>
-  )
-}
-
-function Labels({ labels }: { labels: Label[] }) {
-  if (!labels.length) return null
-  return (
-    <span className="flex flex-wrap gap-1">
-      {labels.map((l) => (
-        <LabelChip key={l.name} label={l} />
-      ))}
-    </span>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      {labeling === n && (
+        <LabelPicker projectId={projectId} number={n} labels={item.labels} open onOpenChange={(open) => onLabeling(open ? n : null)} anchor={anchor} onClosed={() => anchor.current?.focus()} />
+      )}
+      <ContextMenuContent
+        onCloseAutoFocus={(e) => {
+          if (!toPicker.current) return
+          e.preventDefault()
+          toPicker.current = false
+        }}
+      >
+        <ContextMenuItem
+          onSelect={() => {
+            toPicker.current = true
+            onLabeling(n)
+          }}
+        >
+          <Tag />
+          {t("Labels…")}
+          <ContextMenuShortcut>L</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => openLink(item.url)}>
+          <ExternalLink />
+          {t("Open on GitHub")}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
@@ -559,7 +609,8 @@ function ListRow({
   time,
   meta,
   status,
-}: {
+  ...rest
+}: RowProps & {
   id: string
   current: boolean
   onOpen: () => void
@@ -570,7 +621,7 @@ function ListRow({
   status?: React.ReactNode
 }) {
   return (
-    <button data-row={id} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
+    <button {...rest} data-row={id} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
       <span className="mt-0.5 flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 overflow-hidden">
         <span className="flex items-baseline gap-3">
@@ -592,10 +643,14 @@ function ListRow({
   )
 }
 
-function IssueRow({ issue: i, current, onOpen }: { issue: Issue; current: boolean; onOpen: () => void }) {
+/** What a menu trigger around a row hands it (its handlers, ref and state), passed on to the button. */
+type RowProps = Omit<React.ComponentProps<"button">, "onClick" | "className" | "title">
+
+function IssueRow({ issue: i, current, onOpen, ...rest }: RowProps & { issue: Issue; current: boolean; onOpen: () => void }) {
   const prs = activePrs(i)
   return (
     <ListRow
+      {...rest}
       id={`i${i.number}`}
       current={current}
       onOpen={onOpen}
@@ -631,10 +686,11 @@ function IssueRow({ issue: i, current, onOpen }: { issue: Issue; current: boolea
   )
 }
 
-function PrRow({ pr, current, tree, onOpen }: { pr: PullRequest; current: boolean; tree: string | null; onOpen: () => void }) {
+function PrRow({ pr, current, tree, onOpen, ...rest }: RowProps & { pr: PullRequest; current: boolean; tree: string | null; onOpen: () => void }) {
   const when = pr.state === "merged" ? pr.mergedAt : pr.state === "closed" ? pr.closedAt : pr.updatedAt
   return (
     <ListRow
+      {...rest}
       id={`p${pr.number}`}
       current={current}
       onOpen={onOpen}
@@ -719,7 +775,7 @@ function DetailSkeleton() {
   )
 }
 
-function IssueFacts({ issue: i }: { issue: Issue }) {
+function IssueFacts({ projectId, issue: i }: { projectId: string; issue: Issue }) {
   const stateText =
     i.state === "open" ? t("Open") : i.stateReason === "notPlanned" ? t("Closed as not planned") : i.stateReason === "duplicate" ? t("Closed as a duplicate") : t("Closed as completed")
   return (
@@ -740,7 +796,15 @@ function IssueFacts({ issue: i }: { issue: Issue }) {
             </span>
           ),
         },
-        ...(i.labels.length ? [{ label: t("Labels"), value: <Labels labels={i.labels} /> }] : []),
+        {
+          label: t("Labels"),
+          value: (
+            <span className="flex flex-wrap items-center gap-1">
+              {i.labels.length ? <Labels labels={i.labels} /> : <span className="text-muted-foreground">{t("None")}</span>}
+              <EditLabels projectId={projectId} number={i.number} labels={i.labels} />
+            </span>
+          ),
+        },
         { label: t("Assignees"), value: i.assignees.length ? i.assignees.join(", ") : <span className="text-muted-foreground">{t("Nobody")}</span> },
         ...(i.milestone ? [{ label: t("Milestone"), value: i.milestone }] : []),
         ...(i.linkedPrs.length
@@ -862,7 +926,7 @@ export function IssuePane({ close }: { close: React.ReactNode }) {
               {issue.title} <span className="font-normal text-faint-foreground">#{issue.number}</span>
             </h2>
           )}
-          {issue && <IssueFacts issue={issue} />}
+          {issue && projectId && <IssueFacts projectId={projectId} issue={issue} />}
           {q.data && <TaskButton value={issueTask(repo, q.data)} hint={t("Title, link, text and every comment, for Claude Code or Codex.")} />}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />

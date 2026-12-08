@@ -60,6 +60,20 @@ export function labelFacets(items: { labels: Label[] }[]): LabelFacet[] {
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || b.labels.length - a.labels.length || a.key.localeCompare(b.key))
 }
 
+// ---------- the label picker ----------
+
+/** Picking `name` in the label picker: on or off; a priority (P0–P9) replaces the other priorities. */
+export function togglePick(picked: string[], name: string): string[] {
+  if (picked.includes(name)) return picked.filter((n) => n !== name)
+  const rest = PRIORITY.test(name) ? picked.filter((n) => !PRIORITY.test(n)) : picked
+  return [...rest, name]
+}
+
+/** What the picker sends to GitHub: the labels to add and to remove, from what the item had. */
+export function labelChanges(before: string[], picked: string[]): { add: string[]; remove: string[] } {
+  return { add: picked.filter((n) => !before.includes(n)), remove: before.filter((n) => !picked.includes(n)) }
+}
+
 /** Each set label facet must match one of its labels (or within a facet, and across facets). */
 function labelsMatch(labels: Label[], facets: Facets): boolean {
   for (const [key, values] of Object.entries(facets)) {

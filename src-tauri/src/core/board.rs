@@ -1,8 +1,9 @@
 //! The GitHub sections: a project's issues and Actions runs, read through the user's own `gh` like
-//! pull requests are (see `github.rs`). Read-only: nothing here writes to GitHub or the repository.
+//! pull requests are (see `github.rs`). Read-only but for one write: adding and removing an issue's
+//! or a pull request's labels (`set_labels`). Nothing here writes to the repository.
 
 use super::github::{author, classify, gh, logins, nodes, parse_labels, repo_slug, run, s, time, Failure};
-use super::model::{Issue, IssueDetail, Issues, JobLog, LinkedPr, LogLine, PrReply, RunDetail, RunJob, RunStep, WorkflowRun, WorkflowRuns};
+use super::model::{Issue, IssueDetail, Issues, JobLog, Label, LinkedPr, LogLine, PrReply, RunDetail, RunJob, RunStep, WorkflowRun, WorkflowRuns};
 use super::git;
 use crate::tr;
 use anyhow::{anyhow, bail, Result};
@@ -464,10 +465,140 @@ pub fn cut_log(text: &str) -> JobLog {
     JobLog { step, lines: section[skipped..].to_vec(), skipped, cut: false }
 }
 
+// ---------- labels: the one write ----------
+
+/// Labels read at most from a repository, for the picker.
+pub const LABEL_LIMIT: usize = 500;
+/// Labels added or removed at most in one go.
+pub const LABEL_CHANGES: usize = 50;
+
+/// The repository's labels, by name: what the label picker offers.
+pub fn repo_labels(dir: &Path, web_url: Option<&str>) -> Result<Vec<Label>> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    let query = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){labels(first:100,after:$after,orderBy:{field:NAME,direction:ASC}){nodes{name color description}pageInfo{hasNextPage endCursor}}}}";
+    let mut all: Vec<Label> = vec![];
+    let mut after: Option<String> = None;
+    loop {
+        let (owner, name, q) = (format!("owner={}", r.owner), format!("name={}", r.name), format!("query={query}"));
+        let cursor = after.as_ref().map(|c| format!("after={c}"));
+        let mut args: Vec<&str> = vec!["api", "graphql", "--hostname", &r.host, "-f", &owner, "-f", &name];
+        if let Some(c) = &cursor {
+            // -f: a cursor stays a string.
+            args.extend(["-f", c.as_str()]);
+        }
+        args.extend(["-f", &q]);
+        let text = run(dir, &args).map_err(|f| anyhow!(f.to_string()))?;
+        let (page, next) = parse_label_page(&json(&text)?).ok_or_else(unreadable)?;
+        all.extend(page);
+        match next {
+            Some(c) if all.len() < LABEL_LIMIT => after = Some(c),
+            _ => break,
+        }
+    }
+    all.truncate(LABEL_LIMIT);
+    Ok(all)
+}
+
+/// One page of a repository's labels, and the cursor of the next when there is one.
+pub fn parse_label_page(v: &Value) -> Option<(Vec<Label>, Option<String>)> {
+    let labels = v.get("data")?.get("repository")?.get("labels")?;
+    let info = labels.get("pageInfo");
+    let next = if info.and_then(|i| i.get("hasNextPage")).and_then(Value::as_bool) == Some(true) {
+        info.and_then(|i| i.get("endCursor")).and_then(Value::as_str).map(str::to_string)
+    } else {
+        None
+    };
+    Some((parse_labels(Some(labels)), next))
+}
+
+/// A path segment: everything but unreserved characters percent-encoded, `/` too (`type/bug`).
+fn segment(v: &str) -> String {
+    v.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Adds and removes labels on an issue or a pull request (GitHub keeps a pull request's labels on
+/// its issue, so one endpoint does both), adding first. Returns the labels it has afterwards.
+/// Only labels the repository already has are offered, so adding never makes a new one.
+pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String], remove: &[String]) -> Result<Vec<Label>> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    if add.is_empty() && remove.is_empty() {
+        bail!(tr!("没有要改的标签", "No labels to change"));
+    }
+    if add.len() + remove.len() > LABEL_CHANGES || add.iter().chain(remove).any(|n| n.trim().is_empty() || n.len() > 100) {
+        bail!(tr!("标签名不对", "Those label names aren't valid"));
+    }
+    let base = format!("repos/{}/{}/issues/{number}/labels", r.owner, r.name);
+    let denied = |f: Failure| match f {
+        Failure::Other(m) if m.contains("HTTP 403") || m.contains("HTTP 404") => anyhow!(tr!(
+            "没有给 {owner}/{name} 改标签的权限，或者找不到 #{number}",
+            "No permission to change labels on {owner}/{name}, or #{number} wasn't found",
+            owner = r.owner,
+            name = r.name,
+            number = number
+        )),
+        f => anyhow!(f.to_string()),
+    };
+    let mut after: Option<String> = None;
+    if !add.is_empty() {
+        let fields: Vec<String> = add.iter().map(|n| format!("labels[]={n}")).collect();
+        let mut args: Vec<&str> = vec!["api", "-X", "POST", &base, "--hostname", &r.host];
+        for f in &fields {
+            // -f: a name stays a string ("123", "true" and "@x" included).
+            args.extend(["-f", f.as_str()]);
+        }
+        after = Some(run(dir, &args).map_err(denied)?);
+    }
+    for name in remove {
+        let endpoint = format!("{base}/{}", segment(name));
+        match run(dir, &["api", "-X", "DELETE", &endpoint, "--hostname", &r.host]) {
+            Ok(text) => after = Some(text),
+            // Removed meanwhile, by someone else: what was wanted.
+            Err(Failure::Other(m)) if m.contains("Label does not exist") => {}
+            Err(f) => return Err(denied(f)),
+        }
+    }
+    match after {
+        Some(text) => Ok(parse_labels(Some(&json(&text)?))),
+        // Every label to remove was already gone: read what is left.
+        None => {
+            let text = api(dir, &r, &base).map_err(denied)?;
+            Ok(parse_labels(Some(&json(&text)?)))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_a_page_of_labels() {
+        let v = json!({"data": {"repository": {"labels": {"nodes": [{"name": "area:api", "color": "1D76DB", "description": "Backend"}, {"name": "P1", "color": "b60205", "description": null}],
+            "pageInfo": {"hasNextPage": true, "endCursor": "Y3Vy"}}}}});
+        let (labels, next) = parse_label_page(&v).unwrap();
+        assert_eq!((labels.len(), labels[0].color.as_deref(), labels[0].description.as_deref(), next.as_deref()), (2, Some("1d76db"), Some("Backend"), Some("Y3Vy")));
+        let last = json!({"data": {"repository": {"labels": {"nodes": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}}}});
+        assert_eq!(parse_label_page(&last).unwrap().1, None);
+        assert!(parse_label_page(&json!({"data": {"repository": null}})).is_none());
+    }
+
+    #[test]
+    fn encodes_a_label_name_as_one_path_segment() {
+        assert_eq!(segment("P1"), "P1");
+        assert_eq!(segment("type/bug"), "type%2Fbug");
+        assert_eq!(segment("area: web 前端"), "area%3A%20web%20%E5%89%8D%E7%AB%AF");
+    }
+
+    #[test]
+    fn refuses_an_empty_or_odd_label_change() {
+        let web = Some("https://github.com/o/r");
+        let dir = Path::new(".");
+        assert!(set_labels(dir, web, 1, &[], &[]).is_err());
+        assert!(set_labels(dir, web, 1, &[" ".into()], &[]).is_err());
+        assert!(set_labels(dir, web, 1, &["x".repeat(101)], &[]).is_err());
+        assert!(set_labels(dir, None, 1, &["P1".into()], &[]).is_err(), "no GitHub remote");
+    }
 
     #[test]
     fn parses_issues_with_labels_and_linked_prs() {

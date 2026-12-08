@@ -27,6 +27,7 @@ import type {
   Issues,
   IssueDetail,
   JobLog,
+  Label,
   RunDetail,
   WorkflowRuns,
   RepoChanged,
@@ -131,6 +132,10 @@ export const api = {
   /** The latest 100 issues in one state, most recently updated first. */
   issues: (id: string, state: "open" | "closed") => call<Issues>("issues", { id, state }),
   issue: (id: string, number: number) => call<IssueDetail>("issue", { id, number }),
+  /** The repository's labels, for the label picker. */
+  repoLabels: (id: string) => call<Label[]>("repoLabels", { id }),
+  /** Adds and removes an issue's or a pull request's labels on GitHub, the one write there; its labels afterwards. */
+  setLabels: (id: string, number: number, add: string[], remove: string[]) => call<Label[]>("setLabels", { id, number, add, remove }),
   /** The latest 100 workflow runs. */
   workflowRuns: (id: string) => call<WorkflowRuns>("workflowRuns", { id }),
   workflowRun: (id: string, run: number) => call<RunDetail>("workflowRun", { id, run }),
