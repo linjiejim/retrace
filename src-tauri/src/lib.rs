@@ -47,11 +47,14 @@ pub fn run() {
 /// identifier, icons, page), and `extend` to add plugins or managed state. Commands go in a plugin:
 /// Retrace sets the builder's command handler, setup and window events after `extend`, so a host's
 /// own would be replaced. The updater only runs when the context configures it (`plugins.updater`).
-/// The window must be labelled `main`; the menu bar icon's tooltip is the context's product name.
+/// The window must be labelled `main`; the menu bar icon's tooltip is the context's product name,
+/// and its picture the context's tray icon when the host set one (`Context::set_tray_icon`, a
+/// template image), else Retrace's.
 pub fn run_with(context: tauri::Context<tauri::Wry>, extend: impl FnOnce(tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry>) {
     let state = core::State::load();
     let updater = context.config().plugins.0.contains_key("updater");
     let name = context.config().product_name.clone().unwrap_or_else(|| "Retrace".into());
+    let tray = context.tray_icon().map(|icon| icon.clone().to_owned()).unwrap_or_else(|| tauri::include_image!("icons/tray.png"));
     let mut builder = extend(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
     if updater {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -64,7 +67,7 @@ pub fn run_with(context: tauri::Context<tauri::Wry>, extend: impl FnOnce(tauri::
             watch::start_auto_fetch(app.handle().clone(), state.clone());
             // The menu bar icon (top right). Its menu, the project list, is built by the page (src/lib/menu.ts).
             tauri::tray::TrayIconBuilder::with_id("projects")
-                .icon(tauri::include_image!("icons/tray.png"))
+                .icon(tray)
                 .icon_as_template(true)
                 .tooltip(&name)
                 .show_menu_on_left_click(true)
