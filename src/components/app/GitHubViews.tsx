@@ -4,7 +4,7 @@ import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLin
 import { api } from "@/lib/api"
 import { activePrs, byFrequency, failingOnTrunk, filterIssues, filterPrs, filterRuns, issueTask, labelFacets, ME, NOBODY, runTask, took, type Facets } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
-import { ago, dateTime, duration, shortHash, tildify } from "@/lib/display"
+import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
 import { keyNav } from "@/lib/keys"
 import { DEFAULT_GITHUB_VIEW, prefs, ui, useStore, type GitHubView, type Section } from "@/lib/store"
@@ -58,7 +58,7 @@ function useShownPr(projectId: string | null) {
 
 // ---------- the section tabs ----------
 
-/** First in the graph area's title row: which of the four the area shows, with what needs a look. */
+/** The graph area's title row: which of the four the area shows, with what needs a look. */
 export function SectionTabs({ projectId, overview, section }: { projectId: string; overview: Overview; section: Section }) {
   const fit = useContext(Fit)
   const issues = useIssues(projectId, "open", true).data
@@ -72,49 +72,46 @@ export function SectionTabs({ projectId, overview, section }: { projectId: strin
     { id: "actions", icon: Workflow, label: t("Actions"), key: "4", count: null },
   ]
   return (
-    <>
-      <div role="tablist" aria-label={t("What the area shows")} className="flex shrink-0 items-center gap-0.5">
-        {items.map((it) => {
-          const on = it.id === section
-          const failing = it.id === "actions" && red.length > 0
-          const name = failing
-            ? `${it.label} · ${tp("{n} workflow failing on {trunk}", "{n} workflows failing on {trunk}", red.length, { trunk: overview.trunk?.name ?? "" })}`
-            : it.count !== null
-              ? `${it.label} ${it.count}`
-              : it.label
-          return (
-            <Tooltip key={it.id} content={`${name}  ⌘${it.key}`} side="bottom" delayDuration={500}>
-              <button
-                role="tab"
-                aria-selected={on}
-                aria-label={name}
-                onClick={() => showSection(it.id)}
-                className={cn(
-                  "inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm px-2 text-small text-muted-foreground hover:bg-accent",
-                  on && "bg-pressed font-medium text-foreground hover:bg-pressed",
-                )}
-              >
-                <it.icon className="size-3.5 shrink-0" />
-                {fit < 3 && <span>{it.label}</span>}
-                {fit < 4 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
-                {failing && (
-                  <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
-                    <CircleX className="size-3.5" />
-                    {fit < 4 && red.length}
-                  </span>
-                )}
-              </button>
-            </Tooltip>
-          )
-        })}
-      </div>
-      <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />
-    </>
+    <div role="tablist" aria-label={t("What the area shows")} className="flex shrink-0 items-center gap-0.5">
+      {items.map((it) => {
+        const on = it.id === section
+        const failing = it.id === "actions" && red.length > 0
+        const name = failing
+          ? `${it.label} · ${tp("{n} workflow failing on {trunk}", "{n} workflows failing on {trunk}", red.length, { trunk: overview.trunk?.name ?? "" })}`
+          : it.count !== null
+            ? `${it.label} ${it.count}`
+            : it.label
+        return (
+          <Tooltip key={it.id} content={`${name}  ⌘${it.key}`} side="bottom" delayDuration={500}>
+            <button
+              role="tab"
+              aria-selected={on}
+              aria-label={name}
+              onClick={() => showSection(it.id)}
+              className={cn(
+                "inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm px-2 text-small text-muted-foreground hover:bg-accent",
+                on && "bg-pressed font-medium text-foreground hover:bg-pressed",
+              )}
+            >
+              <it.icon className="size-3.5 shrink-0" />
+              {fit < 1 && <span>{it.label}</span>}
+              {fit < 2 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
+              {failing && (
+                <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
+                  <CircleX className="size-3.5" />
+                  {fit < 2 && red.length}
+                </span>
+              )}
+            </button>
+          </Tooltip>
+        )
+      })}
+    </div>
   )
 }
 
 /** After the section tabs in a GitHub section: open / closed (and merged). Changing it reads GitHub again. */
-export function StateSwitch({ projectId, section }: { projectId: string; section: Section }) {
+function StateSwitch({ projectId, section }: { projectId: string; section: Section }) {
   const { view, setView } = useGitHubView(projectId)
   if (section === "issues")
     return (
@@ -251,7 +248,13 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <FilterBar active={filtering} onClear={clear} className="mb-0 gap-1.5 border-b px-2 py-1.5">
+      <FilterBar active={filtering} onClear={clear} className="mb-0 min-h-8 gap-1.5 border-b px-2 py-1">
+        {section !== "actions" && (
+          <>
+            <StateSwitch projectId={projectId} section={section} />
+            <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+          </>
+        )}
         <FacetFilter facets={facetList} value={facets} onValueChange={setFacets} />
       </FilterBar>
       <div ref={box} className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -484,7 +487,7 @@ function More({ shown, total, url }: { shown: number; total: number | null; url:
 // ---------- rows ----------
 
 const rowClass = (current?: boolean) =>
-  cn("flex w-full items-start gap-2.5 rounded-sm px-2 py-2 text-left hover:bg-accent focus-visible:bg-accent", current && "bg-selected hover:bg-selected")
+  cn("flex w-full items-start gap-2.5 rounded-sm px-2 py-1 text-left hover:bg-accent focus-visible:bg-accent", current && "bg-selected hover:bg-selected")
 
 function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateReason">; className?: string }) {
   const c = cn("size-4 shrink-0", className)
@@ -494,9 +497,12 @@ function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateRe
 }
 
 /** A label as GitHub colours it: the colour is the user's, so only on a dot; the text stays in theme colours. */
-function LabelChip({ label }: { label: Label }) {
+function LabelChip({ label, compact }: { label: Label; compact?: boolean }) {
   return (
-    <span title={label.description ?? undefined} className="inline-flex h-5 max-w-[200px] shrink-0 items-center gap-1 rounded-sm border px-1.5 text-caption text-muted-foreground">
+    <span
+      title={label.description ?? undefined}
+      className={cn("inline-flex shrink-0 items-center gap-1 rounded-sm border text-caption text-muted-foreground", compact ? "h-[18px] max-w-[140px] px-1" : "h-5 max-w-[200px] px-1.5")}
+    >
       {/* design-allow: a label's own colour from GitHub, as data */}
       {label.color && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `#${label.color}` }} />}
       <span className="truncate">{label.name}</span>
@@ -515,70 +521,148 @@ function Labels({ labels }: { labels: Label[] }) {
   )
 }
 
+/** How many labels a list row shows before 「+N」. */
+const ROW_LABELS = 3
+
+/** A list row's labels, after what the item is: the first few, the rest as 「+N」 named on hover. */
+function RowLabels({ labels }: { labels: Label[] }) {
+  if (!labels.length) return null
+  const rest = labels.slice(ROW_LABELS)
+  return (
+    <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden">
+      {labels.slice(0, ROW_LABELS).map((l) => (
+        <LabelChip key={l.name} label={l} compact />
+      ))}
+      {rest.length > 0 && (
+        <span title={rest.map((l) => l.name).join(", ")} className="shrink-0 tabular">
+          +{rest.length}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/**
+ * One row of the issues, pull requests or runs, all laid out alike in two lines: the title and when,
+ * then what it is (number, people, branch, labels) and, on the right, its state (comments, checks,
+ * how long it took).
+ */
+function ListRow({
+  id,
+  current,
+  onOpen,
+  icon,
+  title,
+  time,
+  meta,
+  status,
+}: {
+  id: string
+  current: boolean
+  onOpen: () => void
+  icon: React.ReactNode
+  title: string
+  time: number | null
+  meta: React.ReactNode
+  status?: React.ReactNode
+}) {
+  return (
+    <button data-row={id} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
+      <span className="mt-0.5 flex shrink-0">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-3">
+          <span title={title} className="min-w-0 flex-1 truncate text-body font-medium leading-5">
+            {title}
+          </span>
+          {time !== null && (
+            <span title={dateTime(time)} className="shrink-0 text-caption text-faint-foreground">
+              {relativeTime(time)}
+            </span>
+          )}
+        </span>
+        <span className="mt-0.5 flex h-[18px] items-center gap-3 text-caption text-faint-foreground">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">{meta}</span>
+          {status && <span className="flex shrink-0 items-center gap-2.5">{status}</span>}
+        </span>
+      </span>
+    </button>
+  )
+}
+
 function IssueRow({ issue: i, current, onOpen }: { issue: Issue; current: boolean; onOpen: () => void }) {
   const prs = activePrs(i)
   return (
-    <button data-row={`i${i.number}`} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
-      <IssueIcon issue={i} className="mt-0.5" />
-      <span className="min-w-0 flex-1 space-y-1">
-        <span className="block text-body font-medium [overflow-wrap:anywhere]">{i.title}</span>
-        <Labels labels={i.labels} />
-        <span className="flex flex-wrap items-center gap-x-1.5 text-caption text-faint-foreground">
-          <span className="font-mono">#{i.number}</span>
-          <span>{i.author}</span>
-          {i.updatedAt && <span title={dateTime(i.updatedAt)}>{t("updated {time}", { time: ago(i.updatedAt) })}</span>}
-          {i.milestone && <span>· {i.milestone}</span>}
-        </span>
-      </span>
-      <span className="mt-0.5 flex shrink-0 items-center gap-2.5 text-caption text-faint-foreground">
-        {prs.length > 0 && (
-          <span className="inline-flex items-center gap-0.5" aria-label={t("Pull request #{n}", { n: prs[0].number })}>
-            <GitPullRequest className={cn("size-3.5", prs[0].state === "merged" ? "text-primary" : "text-success")} />
-            {prs[0].number}
-          </span>
-        )}
-        {i.assignees.length > 0 && <span className="max-w-[120px] truncate">{i.assignees.join(", ")}</span>}
-        {i.comments > 0 && (
-          <span className="inline-flex items-center gap-0.5 tabular" aria-label={tp("{n} comment", "{n} comments", i.comments)}>
-            <MessageSquare className="size-3.5" />
-            {i.comments}
-          </span>
-        )}
-      </span>
-    </button>
+    <ListRow
+      id={`i${i.number}`}
+      current={current}
+      onOpen={onOpen}
+      icon={<IssueIcon issue={i} />}
+      title={i.title}
+      time={i.updatedAt}
+      meta={
+        <>
+          <span className="shrink-0 font-mono">#{i.number}</span>
+          <span className="shrink-0">{i.author}</span>
+          {i.milestone && <span className="min-w-0 truncate">· {i.milestone}</span>}
+          <RowLabels labels={i.labels} />
+        </>
+      }
+      status={
+        <>
+          {prs.length > 0 && (
+            <span className="inline-flex items-center gap-0.5" aria-label={t("Pull request #{n}", { n: prs[0].number })}>
+              <GitPullRequest className={cn("size-3.5", prs[0].state === "merged" ? "text-primary" : "text-success")} />
+              {prs[0].number}
+            </span>
+          )}
+          {i.assignees.length > 0 && <span className="max-w-[120px] truncate">{i.assignees.join(", ")}</span>}
+          {i.comments > 0 && (
+            <span className="inline-flex items-center gap-0.5 tabular" aria-label={tp("{n} comment", "{n} comments", i.comments)}>
+              <MessageSquare className="size-3.5" />
+              {i.comments}
+            </span>
+          )}
+        </>
+      }
+    />
   )
 }
 
 function PrRow({ pr, current, tree, onOpen }: { pr: PullRequest; current: boolean; tree: string | null; onOpen: () => void }) {
   const when = pr.state === "merged" ? pr.mergedAt : pr.state === "closed" ? pr.closedAt : pr.updatedAt
   return (
-    <button data-row={`p${pr.number}`} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
-      <PrStateIcon pr={pr} className="mt-0.5" />
-      <span className="min-w-0 flex-1 space-y-1">
-        <span className="block text-body font-medium [overflow-wrap:anywhere]">{pr.title}</span>
-        <Labels labels={pr.labels} />
-        <span className="flex min-w-0 items-center gap-x-1.5 text-caption text-faint-foreground">
+    <ListRow
+      id={`p${pr.number}`}
+      current={current}
+      onOpen={onOpen}
+      icon={<PrStateIcon pr={pr} />}
+      title={pr.title}
+      time={when ?? null}
+      meta={
+        <>
           <span className="shrink-0 font-mono">#{pr.number}</span>
           <span className="shrink-0">{pr.author}</span>
           <span className="min-w-0 truncate font-mono">
             {headLabel(pr)} → {pr.baseRefName}
           </span>
-          {when && <span className="shrink-0">{ago(when)}</span>}
-        </span>
-      </span>
-      <span className="mt-0.5 flex shrink-0 items-center gap-2 text-caption">
-        {tree && (
-          <Tooltip content={t("Checked out in {path}", { path: tildify(tree) })}>
-            <FolderGit2 aria-label={t("Checked out in {path}", { path: tildify(tree) })} className="size-3.5 shrink-0 text-muted-foreground" />
-          </Tooltip>
-        )}
-        {pr.isDraft && <span className="text-faint-foreground">{t("Draft")}</span>}
-        {pr.reviewDecision === "approved" && <span className="text-success">{t("Approved")}</span>}
-        {pr.reviewDecision === "changesRequested" && <span className="text-warning">{t("Changes requested")}</span>}
-        <ChecksIcon checks={pr.checks} />
-        <Stat pr={pr} />
-      </span>
-    </button>
+          <RowLabels labels={pr.labels} />
+        </>
+      }
+      status={
+        <>
+          {tree && (
+            <Tooltip content={t("Checked out in {path}", { path: tildify(tree) })}>
+              <FolderGit2 aria-label={t("Checked out in {path}", { path: tildify(tree) })} className="size-3.5 shrink-0 text-muted-foreground" />
+            </Tooltip>
+          )}
+          {pr.isDraft && <span>{t("Draft")}</span>}
+          {pr.reviewDecision === "approved" && <span className="text-success">{t("Approved")}</span>}
+          {pr.reviewDecision === "changesRequested" && <span className="text-warning">{t("Changes requested")}</span>}
+          <ChecksIcon checks={pr.checks} />
+          <Stat pr={pr} />
+        </>
+      }
+    />
   )
 }
 
@@ -594,23 +678,25 @@ const runStatusLabel = (r: { status: WorkflowRun["status"]; state: CheckState })
 function RunRow({ run: r, current, onOpen }: { run: WorkflowRun; current: boolean; onOpen: () => void }) {
   const secs = took(r.startedAt, r.status === "completed" ? r.updatedAt : null, r.status !== "completed")
   return (
-    <button data-row={`r${r.id}`} onClick={onOpen} aria-current={current || undefined} className={rowClass(current)}>
-      <StateIcon state={r.state} className="mt-0.5" />
-      <span className="min-w-0 flex-1 space-y-0.5">
-        <span className="block text-body font-medium [overflow-wrap:anywhere]">{r.title || r.workflow}</span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-faint-foreground">
-          <span className="text-muted-foreground">{r.workflow}</span>
-          <span className="font-mono">#{r.number}</span>
-          {r.branch && <span className="max-w-[220px] truncate font-mono">{r.branch}</span>}
-          <span>{r.event}</span>
-          {r.actor && <span>{r.actor}</span>}
-        </span>
-      </span>
-      <span className="mt-0.5 flex shrink-0 flex-col items-end gap-0.5 text-caption text-faint-foreground">
-        {r.createdAt && <span title={dateTime(r.createdAt)}>{ago(r.createdAt)}</span>}
-        {secs !== null && <span className="tabular">{duration(secs)}</span>}
-      </span>
-    </button>
+    <ListRow
+      id={`r${r.id}`}
+      current={current}
+      onOpen={onOpen}
+      icon={<StateIcon state={r.state} />}
+      title={r.title || r.workflow}
+      time={r.createdAt ?? null}
+      meta={
+        <>
+          {/* Without a title of its own the run is named after its workflow, already on top. */}
+          {r.title && <span className="shrink-0 text-muted-foreground">{r.workflow}</span>}
+          <span className="shrink-0 font-mono">#{r.number}</span>
+          {r.branch && <span className="min-w-0 truncate font-mono">{r.branch}</span>}
+          <span className="shrink-0">{r.event}</span>
+          {r.actor && <span className="shrink-0">{r.actor}</span>}
+        </>
+      }
+      status={secs !== null && <span className="tabular">{duration(secs)}</span>}
+    />
   )
 }
 
