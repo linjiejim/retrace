@@ -17,6 +17,7 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 
 import { DiscussionButton } from "./PrDiscussion"
 import { EditLabels, LabelChip } from "./LabelPicker"
+import { TaskActions } from "./TaskActions"
 
 const Markdown = lazy(() => import("./Markdown"))
 
@@ -208,6 +209,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
           {pr.title} <span className="font-normal text-faint-foreground">#{pr.number}</span>
         </h2>
         {target && <DiscussionButton projectId={projectId} pr={pr} target={target} />}
+        <TaskActions thing={{ pr: { number: pr.number, title: pr.title, url: pr.url } }} variant="ghost" className="-my-1 shrink-0" />
         <Tooltip content={t("Open PR #{n} in the browser", { n: pr.number })}>
           <Button size="sm" variant="ghost" className="-my-1 -mr-1.5 shrink-0" onClick={() => openLink(pr.url)}>
             <ExternalLink />

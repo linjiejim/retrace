@@ -3,6 +3,7 @@
 // asks the backend for anything.
 
 import type { InfiniteData } from "@tanstack/react-query"
+import type { TaskSubject } from "@/ext"
 import { currentSection, isPrTab } from "./commands"
 import { extSection } from "./extensions"
 import { repoOf } from "./github"
@@ -81,6 +82,14 @@ function branchOf(id: string, ov: Overview | undefined): string | undefined {
   return undefined
 }
 
+/** A project as the context names it: its name, and its GitHub `owner/name` and address when it has a GitHub remote. */
+function projectOf(id: string): NonNullable<SelectionContext["project"]> {
+  const ov = cached<Overview>(["overview", id])
+  const webUrl = ov?.webUrl ?? cached<ProjectSummary>(["summary", id])?.webUrl ?? null
+  const name = ov?.project.name ?? cached<Project[]>(["projects"])?.find((p) => p.id === id)?.name ?? id.split("/").pop() ?? id
+  return { id, name, repo: repoOf(webUrl), webUrl }
+}
+
 /** What the main window shows now. */
 export function readContext(): SelectionContext {
   const s = ui.get()
@@ -88,9 +97,9 @@ export function readContext(): SelectionContext {
   const section = currentSection()
   if (!id) return { project: null, section }
   const ov = cached<Overview>(["overview", id])
-  const webUrl = ov?.webUrl ?? cached<ProjectSummary>(["summary", id])?.webUrl ?? null
-  const name = ov?.project.name ?? cached<Project[]>(["projects"])?.find((p) => p.id === id)?.name ?? id.split("/").pop() ?? id
-  const ctx: SelectionContext = { project: { id, name, repo: repoOf(webUrl), webUrl }, section }
+  const project = projectOf(id)
+  const webUrl = project.webUrl
+  const ctx: SelectionContext = { project, section }
   if (section === "issues" && s.issue !== null) ctx.issue = issue(id, s.issue, webUrl)
   if (section === "actions" && s.run !== null) {
     const r = run(id, s.run)
@@ -107,6 +116,17 @@ export function readContext(): SelectionContext {
     if (branch) ctx.branch = branch
   }
   return ctx
+}
+
+/** The one thing a task action is pressed on, as the context names it. */
+export type TaskThing = { issue: NonNullable<SelectionContext["issue"]> } | { pr: NonNullable<SelectionContext["pr"]> } | { run: NonNullable<SelectionContext["run"]> }
+
+/** A host's task action was pressed (src/ext.ts `TaskSubject`): the open project and section, with just this thing. Null without a project. */
+export function taskSubject(thing: TaskThing): TaskSubject | null {
+  const id = ui.get().projectId
+  if (!id) return null
+  const kind = "issue" in thing ? "issue" : "pr" in thing ? "pr" : "run"
+  return { project: projectOf(id), section: currentSection(), kind, ...thing }
 }
 
 let last: SelectionContext = { project: null, section: "commits" }

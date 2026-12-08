@@ -70,7 +70,9 @@ import { useBoard, useGithubViewer, useIssue, useIssues, useJobLog, useOverview,
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { Fit, useFitLevel } from "@/hooks/use-fit-level"
 import { inRepo, repoOf } from "@/lib/github"
+import type { TaskThing } from "@/lib/context"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
+import { TaskActions } from "./TaskActions"
 import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
 import { LabelGroupsDialog, ViewMenu } from "./ViewMenu"
 
@@ -1150,10 +1152,12 @@ function PrLink({ n, title, state, draft, url }: { n: number; title?: string; st
   )
 }
 
-function TaskButton({ value, hint, disabled }: { value: string; hint: string; disabled?: boolean }) {
+/** "Copy as task", and after it a host app's own buttons for the same thing (none in Retrace itself). */
+function TaskButton({ value, hint, disabled, thing }: { value: string; hint: string; disabled?: boolean; thing: TaskThing }) {
   return (
     <div className="flex items-center gap-3">
       <CopyButton value={value} label={t("Copy as task")} disabled={disabled} />
+      <TaskActions thing={thing} />
       <span className="text-caption text-muted-foreground">{hint}</span>
     </div>
   )
@@ -1231,7 +1235,13 @@ export function IssuePane({ close }: { close: React.ReactNode }) {
             </h2>
           )}
           {issue && projectId && <IssueFacts key={`${projectId}:${issue.number}`} projectId={projectId} issue={issue} />}
-          {q.data && <TaskButton value={issueTask(repo, q.data)} hint={t("Title, link, text and every comment, for Claude Code or Codex.")} />}
+          {q.data && (
+            <TaskButton
+              value={issueTask(repo, q.data)}
+              hint={t("Title, link, text and every comment, for Claude Code or Codex.")}
+              thing={{ issue: { number: q.data.issue.number, title: q.data.issue.title, url: q.data.issue.url } }}
+            />
+          )}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />
           ) : !q.data ? (
@@ -1341,7 +1351,12 @@ export function RunPane({ close }: { close: React.ReactNode }) {
             />
           )}
           {run?.state === "failure" && q.data && (
-            <TaskButton value={runTask(repo, q.data, logOf)} disabled={logsReading} hint={logsReading ? t("Reading the failed jobs' logs…") : t("What failed and the end of each failed job's log, for Claude Code or Codex.")} />
+            <TaskButton
+              value={runTask(repo, q.data, logOf)}
+              disabled={logsReading}
+              hint={logsReading ? t("Reading the failed jobs' logs…") : t("What failed and the end of each failed job's log, for Claude Code or Codex.")}
+              thing={{ run: { id: run.id, number: run.number, title: run.title, workflow: run.workflow, url: run.url } }}
+            />
           )}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />

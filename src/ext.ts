@@ -8,6 +8,7 @@
 
 import type { ComponentType, ReactNode } from "react"
 import type { CommandId } from "@/lib/commands"
+import type { SelectionContext } from "@/lib/context"
 
 export type { CommandId }
 
@@ -44,7 +45,26 @@ export interface RetraceExtensions {
   sections?: ExtSection[]
   /** A mark at the right end of each row in the projects list (hidden while the row is hovered, like its others). */
   projectBadge?: ComponentType<{ project: ExtProject }>
+  /** Buttons after "Copy as task" on an issue's detail and a failed run's, and on a pull request's card. */
+  taskActions?: TaskAction[]
 }
+
+/** A button the host adds where a task can start: an issue, a failed run, a pull request. */
+export interface TaskAction {
+  id: string
+  /** The button's text, as shown (the host translates it). */
+  label: string
+  /** A lucide icon before the text. */
+  icon?: ReactNode
+  run: (subject: TaskSubject) => void
+}
+
+/**
+ * What a task action was pressed on: the context as `currentContext()` gives it while just that
+ * issue, pull request or run is picked (the project, the section, the one thing and its title), and
+ * which of the three it is.
+ */
+export type TaskSubject = SelectionContext & { kind: "issue" | "pr" | "run"; project: NonNullable<SelectionContext["project"]> }
 
 /** A project as a host section sees it: its folder (the id) and its GitHub `owner/name` (null without a GitHub remote, or not read yet). */
 export interface ExtProjectRef {

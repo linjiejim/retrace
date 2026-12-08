@@ -3,7 +3,7 @@ import type { HistoryPage, IssueDetail, Overview, PullRequests, RunDetail } from
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
 
-const { currentContext, readContext, repoOf, subscribeContext } = await import("./context")
+const { currentContext, readContext, repoOf, subscribeContext, taskSubject } = await import("./context")
 const { queryClient } = await import("./query")
 const { setExtensions } = await import("./extensions")
 const { ui } = await import("./store")
@@ -143,5 +143,22 @@ describe("what the main window has selected", () => {
     await Promise.resolve()
     expect(seen).toHaveBeenCalledTimes(1)
     off()
+  })
+})
+
+describe("what a host's task action is pressed on", () => {
+  it("is the project and the section with just that one thing, titled, and which kind it is", () => {
+    ui.set({ section: "issues", issue: 3 })
+    const issue = { number: 12, title: "Crash on start", url: "https://github.com/jim/app/issues/12" }
+    expect(taskSubject({ issue })).toEqual({ kind: "issue", project: { id: ID, name: "app", repo: "jim/app", webUrl: "https://github.com/jim/app" }, section: "issues", issue })
+    const run = { id: 99, number: 7, title: "fix ci", workflow: "CI", url: "https://github.com/jim/app/actions/runs/99" }
+    expect(taskSubject({ run })).toMatchObject({ kind: "run", run })
+    // A pull request's card shows in the commits section too (its tab).
+    ui.set({ section: "commits" })
+    const pr = { number: 34, title: "Keep it", url: "https://github.com/jim/app/pull/34" }
+    expect(taskSubject({ pr })).toMatchObject({ kind: "pr", section: "commits", pr })
+    expect(taskSubject({ pr })).not.toHaveProperty("commit")
+    ui.set({ projectId: null })
+    expect(taskSubject({ pr })).toBeNull()
   })
 })
