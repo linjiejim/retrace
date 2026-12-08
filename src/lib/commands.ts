@@ -6,30 +6,43 @@ import { keyNav } from "./keys"
 import { t } from "./i18n"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
-import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
+import { isGhSection, prefs, selectionKey, ui, type Section, type Selection } from "./store"
 import { labelChanges, readBoard, type Board } from "./board"
+import type { ExtCommand, ExtProjectRef, ExtSection } from "@/ext"
+import { extSection } from "./extensions"
+import { repoOf } from "./github"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
-import { boardQuery, invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
+import { boardQuery, branchKey, invalidateProject, prKey, summaryQuery, treeKey } from "@/hooks/queries"
 import { notify } from "@/components/ui/toast"
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function selectProject(id: string) {
-  ui.set({ projectId: id, selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false, issue: null, run: null, prCursor: null, ghQuery: "", detailOpen: {} })
+  ui.set({ projectId: id, selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false, issue: null, run: null, picks: {}, prCursor: null, ghQuery: "", detailOpen: {} })
 }
 
-/** The current project has a GitHub remote, as far as its overview has been read. */
-function hasGitHub(): boolean {
+/**
+ * Whether a project has a section, as far as its overview has been read (not yet read: assume it
+ * does, so the section doesn't flicker away). The GitHub ones need a GitHub remote; a host's says itself.
+ */
+export function sectionAvailable(section: Section, projectId: string | null, ov: Pick<Overview, "webUrl"> | undefined): boolean {
+  if (section === "commits") return true
+  if (isGhSection(section)) return !ov || !!ov.webUrl
+  const host = extSection(section)
+  if (!host || !projectId) return false
+  return !ov || host.available({ id: projectId, repo: repoOf(ov.webUrl) })
+}
+
+function available(section: Section): boolean {
   const { projectId } = ui.get()
-  const ov = projectId ? queryClient.getQueryData<Overview>(["overview", projectId]) : undefined
-  return !ov || !!ov.webUrl
+  return sectionAvailable(section, projectId, projectId ? queryClient.getQueryData<Overview>(["overview", projectId]) : undefined)
 }
 
-/** The section the graph area shows: a project without GitHub has only its commits. */
+/** The section the graph area shows: one the project doesn't have (GitHub's, without GitHub) shows its commits. */
 export function currentSection(): Section {
   const s = ui.get()
-  return s.section !== "commits" && !hasGitHub() ? "commits" : s.section
+  return available(s.section) ? s.section : "commits"
 }
 
 /** Whether a section has something picked to show in the detail. */
@@ -38,17 +51,19 @@ export function picked(section: Section): boolean {
   if (section === "issues") return s.issue !== null
   if (section === "actions") return s.run !== null
   if (section === "prs") return isPrTab()
-  return true
+  if (section === "commits") return true
+  return !!s.picks[section]
 }
 
 /**
  * Show a section of the graph area. Each one comes back with its detail open or closed as it was
- * left. False when it can't be shown (a project without GitHub).
+ * left. False when it can't be shown (a project without GitHub, or without that host section).
  */
 export function showSection(section: Section): boolean {
   const s = ui.get()
-  if (section !== "commits" && !hasGitHub()) {
-    notify.info(t("This project has no GitHub remote"))
+  if (!available(section)) {
+    const host = extSection(section)
+    notify.info(host ? t("This project has no {section} section", { section: host.label }) : t("This project has no GitHub remote"))
     return false
   }
   // What is on screen, not what was last chosen: a project without GitHub shows its commits.
@@ -96,6 +111,55 @@ export function showPr(n: number) {
 /** From a check: the run in the Actions section. */
 export function showRun(id: number) {
   if (showSection("actions")) ui.set({ run: id, diffOpen: true })
+}
+
+/** A row of a host section was clicked: show it, or close it when it's already shown (like an issue's row). */
+export function pickItem(section: string, key: string) {
+  const s = ui.get()
+  if (s.picks[section] === key && s.diffOpen) return ui.set({ picks: withPick(s.picks, section, null), diffOpen: false, focusMode: false })
+  ui.set({ picks: withPick(s.picks, section, key), diffOpen: true, focusArea: "graph" })
+}
+
+/** From elsewhere: a host section's row, shown in its section. False when the project hasn't the section. */
+export function showItem(section: string, key: string): boolean {
+  if (!showSection(section)) return false
+  ui.set((s) => ({ picks: withPick(s.picks, section, key), diffOpen: true, focusArea: "graph" }))
+  return true
+}
+
+/** ↑ / ↓ in a host section: the next row as listed; the detail follows when it's open. */
+export function stepItem(section: ExtSection, project: ExtProjectRef, dir: 1 | -1) {
+  const keys = section.keys(project)
+  if (!keys.length) return
+  const current = ui.get().picks[section.id]
+  const at = current ? keys.indexOf(current) : -1
+  const next = keys[at < 0 ? (dir > 0 ? 0 : keys.length - 1) : Math.min(keys.length - 1, Math.max(0, at + dir))]
+  if (next !== current) ui.set((s) => ({ picks: withPick(s.picks, section.id, next) }))
+}
+
+function withPick(picks: Record<string, string>, section: string, key: string | null): Record<string, string> {
+  const next = { ...picks }
+  if (key === null) delete next[section]
+  else next[section] = key
+  return next
+}
+
+/**
+ * A branch by name, in the commits section: the tab of the worktree it's checked out in, else a
+ * branch tab (as the 分支 menu opens one), local or on a remote. False when the project hasn't it.
+ */
+export function showBranch(name: string): boolean {
+  const id = ui.get().projectId
+  const ov = id ? queryClient.getQueryData<Overview>(["overview", id]) : undefined
+  if (!id || !ov) return false
+  const tree = ov.trees.find((w) => !w.bare && w.branch === name)
+  const branch = tree ? undefined : (ov.branches.find((b) => !b.remote && b.name === name) ?? ov.branches.find((b) => b.remote && b.name.endsWith(`/${name}`)))
+  if (!tree && !branch) return false
+  showSection("commits")
+  const shown = { selection: null, file: null, historyFile: null, focusMode: false }
+  if (tree) ui.set((s) => ({ ...shown, tabs: { ...s.tabs, [id]: treeKey(tree.path) } }))
+  else ui.set((s) => ({ ...shown, branchTabs: { ...s.branchTabs, [id]: [branch!.name] }, tabs: { ...s.tabs, [id]: branchKey(branch!.name) } }))
+  return true
 }
 
 /** A graph row was clicked: open its diff, or deselect it when its diff is already open. */
@@ -355,14 +419,29 @@ export const commands = {
 
 export type CommandId = keyof typeof commands
 
-const lastRun = new Map<CommandId, number>()
+const lastRun = new Map<string, number>()
+
+/** The page and the native menu can both see one shortcut: false for the second call. */
+function first(key: string): boolean {
+  const now = performance.now()
+  if (now - (lastRun.get(key) ?? -Infinity) < 150) return false
+  lastRun.set(key, now)
+  return true
+}
 
 /** Run a command. The page and the native menu can both see one shortcut; the second call is dropped. */
 export function run(id: CommandId) {
-  const now = performance.now()
-  if (now - (lastRun.get(id) ?? -Infinity) < 150) return
-  lastRun.set(id, now)
-  commands[id]()
+  if (first(id)) commands[id]()
+}
+
+/** Run a host app's command (src/ext.ts), the second call dropped the same way. */
+export function runExt(command: ExtCommand) {
+  if (first(`ext:${command.id}`)) command.run()
+}
+
+/** Show a host app's section (⌘5 on), the second call dropped the same way. */
+export function runSection(id: string) {
+  if (first(`section:${id}`)) showSection(id)
 }
 
 // ---------- label groups and saved views ----------

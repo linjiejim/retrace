@@ -2,6 +2,7 @@ import * as React from "react"
 import { DropdownMenu as MenuPrimitive } from "radix-ui"
 import { Check, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { usePortalContainer } from "./layer"
 
 /*
  * Row actions, "more" menus, account menus. Order: frequent first,
@@ -35,7 +36,7 @@ export const menuClass = {
 
 export function DropdownMenuContent({ className, align = "end", sideOffset = 4, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.Content
         align={align}
         sideOffset={sideOffset}
@@ -90,7 +91,7 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
 /** Lines up its first item with the row that opened it. */
 export function DropdownMenuSubContent({ className, sideOffset = 4, alignOffset = -4, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.SubContent
         sideOffset={sideOffset}
         alignOffset={alignOffset}

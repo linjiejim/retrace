@@ -72,20 +72,28 @@ export interface UiState {
   adding: AddState | null
   /** A fetch from the remote is running. */
   fetching: boolean
-  /** What the graph area shows: the commits, or the project's issues, pull requests or Actions runs. The same for every project. */
+  /**
+   * What the graph area shows: the commits, or the project's issues, pull requests or Actions runs,
+   * or a section a host app adds (src/ext.ts). The same for every project.
+   */
   section: Section
   /** Whether each section's detail was open when it was left; it comes back that way. */
   detailOpen: Partial<Record<Section, boolean>>
   /** The issue and the workflow run picked in their sections (the pull request is the PR tab). */
   issue: number | null
   run: number | null
+  /** What is picked in each host section (its row's key), for the current project. */
+  picks: Record<string, string>
   /** ↑ / ↓ in the PR section: the row to open with → or Enter (opening each would read and fetch it). */
   prCursor: number | null
   /** The filter typed in a GitHub section. */
   ghQuery: string
 }
 
-export type Section = "commits" | "issues" | "prs" | "actions"
+/** The four built-in sections, or a host app's own (its `ExtSection.id`). */
+export type Section = "commits" | GhSection | (string & {})
+
+export const isGhSection = (s: string): s is GhSection => s === "issues" || s === "prs" || s === "actions"
 
 export interface Prefs {
   diffStyle: "split" | "unified"
@@ -232,6 +240,7 @@ export const ui = createStore<UiState>({
   detailOpen: {},
   issue: null,
   run: null,
+  picks: {},
   prCursor: null,
   ghQuery: "",
 })

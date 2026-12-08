@@ -3,10 +3,13 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Search, SlidersHorizontal, Tag, X } from "lucide-react"
 import { api } from "@/lib/api"
-import { openPullRequest, pickRow, run, showFileHistory } from "@/lib/commands"
+import { openPullRequest, pickItem, pickRow, run, sectionAvailable, showFileHistory, stepItem } from "@/lib/commands"
+import { appName, extSections } from "@/lib/extensions"
+import type { ExtProjectRef, ExtSection } from "@/ext"
+import { repoOf } from "@/lib/github"
 import { ago, dateTime, relativeTime, shortHash, tildify } from "@/lib/display"
 import { keyNav } from "@/lib/keys"
-import { prefs, selectionKey, ui, useStore, type Selection } from "@/lib/store"
+import { isGhSection, prefs, selectionKey, ui, useStore, type Selection } from "@/lib/store"
 import { WORKTREE_ROW, type BranchStatus, type HistoryRow, type Overview, type RefLabel, type Trunk } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { t, tp } from "@/lib/i18n"
@@ -39,12 +42,16 @@ export function GraphPanel() {
   const historyFile = useStore(ui, (s) => s.historyFile)
   const section = useSection()
   const ov = overview.data
-  // Issues, pull requests or Actions runs instead of the commits (a GitHub project only).
-  const gh = section !== "commits" && !!ov?.webUrl && !!projectId ? section : null
+  // Issues, pull requests or Actions runs instead of the commits (a GitHub project only), or a host app's section.
+  const gh = isGhSection(section) && !!ov?.webUrl && !!projectId ? section : null
+  const hosts = useMemo(() => (projectId && ov ? extSections().filter((h) => sectionAvailable(h.id, projectId, ov)) : []), [projectId, ov])
+  const host = hosts.find((h) => h.id === section) ?? null
+  const webUrl = ov?.webUrl ?? null
+  const project = useMemo(() => (projectId ? { id: projectId, repo: repoOf(webUrl) } : null), [projectId, webUrl])
 
   // Two rows: the title row says what the area shows (the sections) and holds that section's tools;
   // the row under it says which part of it (the commits' trees and branches, or the state and the
-  // facets of a GitHub list, drawn by `SectionList`).
+  // facets of a GitHub list, drawn by `SectionList`; a host section's own filters).
   return (
     <section className="flex h-full min-w-0 flex-col">
       <PanelHeader className="gap-0.5">
@@ -53,16 +60,18 @@ export function GraphPanel() {
             <PanelLeftOpen />
           </IconButton>
         )}
-        {projectId && ov?.webUrl ? (
+        {projectId && ov && (ov.webUrl || hosts.length > 0) ? (
           <FitRow content={`${projectId}|${section}`} max={SECTIONS_FIT_MAX} drag>
-            <SectionTabs projectId={projectId} overview={ov} section={section} />
+            <SectionTabs projectId={projectId} overview={ov} section={section} hosts={hosts} />
           </FitRow>
         ) : (
           <span data-tauri-drag-region className="h-full flex-1" />
         )}
-        {ov && (gh ? <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} /> : <GraphTools view={view} />)}
+        {ov && (host ? host.Tools && project && <host.Tools project={project} /> : gh ? <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} /> : <GraphTools view={view} />)}
       </PanelHeader>
-      {gh && ov ? (
+      {host && project ? (
+        <HostList section={host} project={project} />
+      ) : gh && ov ? (
         <SectionList projectId={projectId!} overview={ov} section={gh} />
       ) : !projectId ? (
         <StateView kind="empty" title={t("Pick a project")} description={t("Choose one in the projects list, or add one first.")} />
@@ -87,6 +96,27 @@ export function GraphPanel() {
         </>
       )}
     </section>
+  )
+}
+
+/** A host app's section: its own row under the title row, then its list; ↑ / ↓ step through its rows. */
+function HostList({ section, project }: { section: ExtSection; project: ExtProjectRef }) {
+  const picked = useStore(ui, (s) => s.picks[section.id] ?? null)
+  const nav = useRef<typeof keyNav.graph>(undefined)
+  // Gone with the list; only if no other view has taken the keys since.
+  useEffect(() => () => void (keyNav.graph === nav.current && (keyNav.graph = undefined)), [])
+  keyNav.graph = nav.current = (dir) => stepItem(section, project, dir)
+  return (
+    <>
+      {section.Filters && (
+        <SubBar>
+          <section.Filters project={project} />
+        </SubBar>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <section.List project={project} picked={picked} onPick={(key) => pickItem(section.id, key)} />
+      </div>
+    </>
   )
 }
 
@@ -901,7 +931,7 @@ const GraphRow = memo(function GraphRow(p: {
         <span className="min-w-0 flex-1 truncate font-medium">{p.compareLabel}</span>
         <span className="shrink-0 text-caption tabular text-faint-foreground">{tp("{n} commit", "{n} commits", p.compareAhead)}</span>
         {p.comparePr !== undefined && (
-          <Tooltip content={t("See PR #{n} here", { n: p.comparePr })}>
+          <Tooltip content={t("See PR #{n} here", { n: p.comparePr, name: appName() })}>
             <button
               onClick={(e) => {
                 e.stopPropagation()

@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code, Ellipsis, ExternalLink, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitBranch, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, SquareTerminal, Trash2, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { openLink, run, selectProject } from "@/lib/commands"
+import { extensions } from "@/lib/extensions"
+import { repoOf } from "@/lib/github"
 import { PINNED, buildRows, dropTarget, groupGaps, moveGroup, moveProject, sections, type DropTarget, type GroupGap, type Row } from "@/lib/groups"
 import { prefs, ui, useStore } from "@/lib/store"
 import { ago, tildify } from "@/lib/display"
@@ -593,6 +595,8 @@ function ProjectRow({
   const summary = useSummary(project.id)
   const s = summary.data
   const webUrl = s?.webUrl
+  // A host app's mark (src/ext.ts), after Retrace's own.
+  const HostBadge = extensions().projectBadge
   const tip = [
     tildify(project.id),
     s?.missing ? t("Folder not found") : null,
@@ -688,6 +692,11 @@ function ProjectRow({
             </span>
           )}
           {!!s?.dirtyTrees && <span aria-label={t("Has uncommitted changes")} className="size-1.5 shrink-0 rounded-full bg-warning group-hover:hidden" />}
+          {HostBadge && (
+            <span className="contents group-hover:hidden">
+              <HostBadge project={{ id: project.id, name: project.name, repo: repoOf(webUrl) }} />
+            </span>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

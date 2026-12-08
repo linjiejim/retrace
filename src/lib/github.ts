@@ -11,6 +11,12 @@ export function prNumber(subject: string): number | null {
 
 export const prUrl = (webUrl: string, n: number) => `${webUrl}/pull/${n}`
 
+/** `owner/name` of a repository's web address (`https://github.com/owner/name`); null for anything else. */
+export function repoOf(webUrl: string | null | undefined): string | null {
+  const m = webUrl ? /^https?:\/\/[^/]+\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(webUrl) : null
+  return m ? `${m[1]}/${m[2]}` : null
+}
+
 /** The workflow run a check's link points at, when it is one of this repository's (`…/actions/runs/<id>/job/<id>`). */
 export function actionsRun(url: string, webUrl: string): number | null {
   const m = inRepo(url, webUrl, "actions/runs/") ? /^\/actions\/runs\/(\d+)(?:[/?#]|$)/.exec(url.slice(webUrl.length)) : null

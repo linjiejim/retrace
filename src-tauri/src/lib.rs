@@ -36,12 +36,27 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// Retrace on its own: its tauri.conf.json, its page.
+#[cfg(feature = "standalone")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_with(tauri::generate_context!(), |builder| builder)
+}
+
+/// For an app that hosts Retrace (see `src/ext.ts` for the page's side): its own context (name,
+/// identifier, icons, page), and `extend` to add plugins or managed state. Commands go in a plugin:
+/// Retrace sets the builder's command handler, setup and window events after `extend`, so a host's
+/// own would be replaced. The updater only runs when the context configures it (`plugins.updater`).
+/// The window must be labelled `main`; the menu bar icon's tooltip is the context's product name.
+pub fn run_with(context: tauri::Context<tauri::Wry>, extend: impl FnOnce(tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry>) {
     let state = core::State::load();
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    let updater = context.config().plugins.0.contains_key("updater");
+    let name = context.config().product_name.clone().unwrap_or_else(|| "Retrace".into());
+    let mut builder = extend(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
+    if updater {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .plugin(tauri_plugin_process::init())
         .manage(state.clone())
         .manage(watch::Watcher::default())
@@ -51,7 +66,7 @@ pub fn run() {
             tauri::tray::TrayIconBuilder::with_id("projects")
                 .icon(tauri::include_image!("icons/tray.png"))
                 .icon_as_template(true)
-                .tooltip("Retrace")
+                .tooltip(&name)
                 .show_menu_on_left_click(true)
                 .build(app)?;
             if let Some(window) = app.get_webview_window("main") {
@@ -84,7 +99,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app, event| {
             // Clicking the Dock icon with the window hidden brings it back.
