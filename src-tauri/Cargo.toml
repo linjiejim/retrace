@@ -16,6 +16,17 @@ default-run = "retrace"
 name = "retrace_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["standalone"]
+# Retrace's own app: `run()` with its tauri.conf.json and built page. An app that hosts Retrace turns
+# it off (`default-features = false`) and calls `run_with` with its own context.
+standalone = []
+
+[[bin]]
+name = "retrace"
+path = "src/main.rs"
+required-features = ["standalone"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -2,7 +2,8 @@
 // follow the stores both ways.
 
 import { api, inTauri } from "./api"
-import { run, selectProject, type CommandId } from "./commands"
+import { run, runExt, selectProject, type CommandId } from "./commands"
+import { accelerator, appName, extensions, updaterEnabled } from "./extensions"
 import { PINNED, sections } from "./groups"
 import { t } from "./i18n"
 import { queryClient } from "./query"
@@ -58,14 +59,15 @@ export async function installMenu(): Promise<() => void> {
   const sep = () => PredefinedMenuItem.new({ item: "Separator" })
   const sys = (item: "Hide" | "HideOthers" | "ShowAll" | "Quit" | "Services" | "Undo" | "Redo" | "Cut" | "Copy" | "Paste" | "SelectAll" | "Minimize" | "Maximize" | "Fullscreen" | "CloseWindow", text: string) =>
     PredefinedMenuItem.new({ item, text: t(text) })
-  const item = (id: CommandId, text: string, accelerator?: string) => MenuItem.new({ id, text: t(text), accelerator, action: () => run(id) })
-  const check = async (id: CommandId, text: string, accelerator?: string) => {
+  // Shortcuts come from one table, which a host app may change (src/ext.ts).
+  const item = (id: CommandId, text: string) => MenuItem.new({ id, text: t(text), accelerator: accelerator(id), action: () => run(id) })
+  const check = async (id: CommandId, text: string) => {
     const [p, u] = state()
     const on = CHECKS[id]!(p, u)
     const c = await CheckMenuItem.new({
       id,
       text: t(text),
-      accelerator,
+      accelerator: accelerator(id),
       checked: on,
       action: () => {
         run(id)
@@ -78,6 +80,13 @@ export async function installMenu(): Promise<() => void> {
     return c
   }
 
+  const name = appName()
+  // A host app's commands (src/ext.ts) open the View menu.
+  const extra = extensions().commands ?? []
+  const hostItems = extra.length
+    ? [...(await Promise.all(extra.map((c) => MenuItem.new({ id: `ext:${c.id}`, text: c.label, accelerator: c.accelerator, action: () => runExt(c) })))), await sep()]
+    : []
+
   const windowMenu = await Submenu.new({
     text: t("Window"),
     items: [await sys("Minimize", "Minimize"), await sys("Maximize", "Zoom"), await sep(), await sys("CloseWindow", "Close Window")],
@@ -85,32 +94,32 @@ export async function installMenu(): Promise<() => void> {
   const menu = await Menu.new({
     items: [
       await Submenu.new({
-        text: "Retrace",
+        text: name,
         items: [
-          await PredefinedMenuItem.new({ item: { About: { name: "Retrace", version } }, text: t("About Retrace") }),
-          await item("checkForUpdates", "Check for Updates…"),
+          await PredefinedMenuItem.new({ item: { About: { name, version } }, text: t("About {name}", { name }) }),
+          ...(updaterEnabled() ? [await item("checkForUpdates", "Check for Updates…")] : []),
           await sep(),
-          await item("settings", "Settings…", "CmdOrCtrl+,"),
+          await item("settings", "Settings…"),
           await sep(),
           await sys("Services", "Services"),
           await sep(),
-          await sys("Hide", "Hide Retrace"),
+          await sys("Hide", t("Hide {name}", { name })),
           await sys("HideOthers", "Hide Others"),
           await sys("ShowAll", "Show All"),
           await sep(),
-          await sys("Quit", "Quit Retrace"),
+          await sys("Quit", t("Quit {name}", { name })),
         ],
       }),
       await Submenu.new({
         text: t("Project"),
         items: [
-          await item("addProject", "Add Project…", "CmdOrCtrl+O"),
+          await item("addProject", "Add Project…"),
           await sep(),
-          await item("refresh", "Refresh and Fetch", "CmdOrCtrl+R"),
+          await item("refresh", "Refresh and Fetch"),
           await sep(),
-          await item("revealInFinder", "Show in Finder", "CmdOrCtrl+Shift+F"),
-          await item("openInTerminal", "Open in Terminal", "Control+`"),
-          await item("openInEditor", "Open in Editor", "CmdOrCtrl+Shift+A"),
+          await item("revealInFinder", "Show in Finder"),
+          await item("openInTerminal", "Open in Terminal"),
+          await item("openInEditor", "Open in Editor"),
           await item("openOnGitHub", "Open on GitHub"),
         ],
       }),
@@ -125,19 +134,20 @@ export async function installMenu(): Promise<() => void> {
           await sys("Paste", "Paste"),
           await sys("SelectAll", "Select All"),
           await sep(),
-          await item("find", "Filter Commits…", "CmdOrCtrl+F"),
+          await item("find", "Filter Commits…"),
         ],
       }),
       await Submenu.new({
         text: t("View"),
         items: [
-          await item("showCommits", "Commits", "CmdOrCtrl+1"),
-          await item("showIssues", "Issues", "CmdOrCtrl+2"),
-          await item("showPrs", "Pull Requests", "CmdOrCtrl+3"),
-          await item("showActions", "Actions", "CmdOrCtrl+4"),
+          ...hostItems,
+          await item("showCommits", "Commits"),
+          await item("showIssues", "Issues"),
+          await item("showPrs", "Pull Requests"),
+          await item("showActions", "Actions"),
           await sep(),
-          await check("toggleProjects", "Show Projects", "CmdOrCtrl+\\"),
-          await check("toggleDiff", "Show Diff", "CmdOrCtrl+J"),
+          await check("toggleProjects", "Show Projects"),
+          await check("toggleDiff", "Show Diff"),
           await check("toggleFocus", "Focus: Changes and Diff Only (F)"),
           await sep(),
           await check("toggleSplit", "Side-by-Side Diff"),
@@ -221,12 +231,12 @@ export async function installMenu(): Promise<() => void> {
         if (items.length) items.push(await sep())
         items.push(
           // Closing the window only hides it (see lib.rs): this brings it back as it was.
-          await MenuItem.new({ text: t("Open Retrace"), action: () => void showWindow() }),
+          await MenuItem.new({ text: t("Open {name}", { name }), action: () => void showWindow() }),
           await MenuItem.new({
             text: t("Add Project…"),
             action: () => showWindow().then(() => run("addProject")),
           }),
-          await sys("Quit", "Quit Retrace"),
+          await sys("Quit", t("Quit {name}", { name })),
         )
         const trayMenu = await Menu.new({ items })
         if (mine !== generation) return

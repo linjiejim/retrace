@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react"
 import { ChevronDown, ChevronRight, ChevronUp, Columns2, ExternalLink, FileText, Files, GitCompareArrows, GitPullRequest, History, Maximize2, Minimize2, Rows2, WrapText, X } from "lucide-react"
 import { closeDiff, openFile, openLink, openPullRequest, showFileHistory } from "@/lib/commands"
+import { appName } from "@/lib/extensions"
 import { prNumber, prUrl } from "@/lib/github"
 import { isImage, isMarkdown, isSvg } from "@/lib/filetype"
 import { dateTime, shortHash } from "@/lib/display"
@@ -346,7 +347,7 @@ function CommitInfo({ projectId, hash, trunk, fill }: { projectId: string; hash:
             )}
             {pr && webUrl && inApp && (
               <span className="-my-1 -mr-1.5 inline-flex shrink-0 items-center">
-                <Tooltip content={t("See PR #{n} here", { n: pr })}>
+                <Tooltip content={t("See PR #{n} here", { n: pr, name: appName() })}>
                   <Button size="sm" variant="ghost" onClick={() => openPullRequest(pr)}>
                     <GitPullRequest />
                     PR #{pr}

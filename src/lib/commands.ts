@@ -8,6 +8,7 @@ import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
 import { queryClient } from "./query"
 import { prefs, selectionKey, ui, type Section, type Selection } from "./store"
 import { labelChanges, readBoard, type Board } from "./board"
+import type { ExtCommand } from "@/ext"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
 import { boardQuery, invalidateProject, prKey, summaryQuery } from "@/hooks/queries"
@@ -355,14 +356,24 @@ export const commands = {
 
 export type CommandId = keyof typeof commands
 
-const lastRun = new Map<CommandId, number>()
+const lastRun = new Map<string, number>()
+
+/** The page and the native menu can both see one shortcut: false for the second call. */
+function first(key: string): boolean {
+  const now = performance.now()
+  if (now - (lastRun.get(key) ?? -Infinity) < 150) return false
+  lastRun.set(key, now)
+  return true
+}
 
 /** Run a command. The page and the native menu can both see one shortcut; the second call is dropped. */
 export function run(id: CommandId) {
-  const now = performance.now()
-  if (now - (lastRun.get(id) ?? -Infinity) < 150) return
-  lastRun.set(id, now)
-  commands[id]()
+  if (first(id)) commands[id]()
+}
+
+/** Run a host app's command (src/ext.ts), the second call dropped the same way. */
+export function runExt(command: ExtCommand) {
+  if (first(`ext:${command.id}`)) command.run()
 }
 
 // ---------- label groups and saved views ----------

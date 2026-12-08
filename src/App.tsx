@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
-import { addPaths, closeDiff, currentSection, openLink, openPullRequest, run, selectProject } from "@/lib/commands"
+import { addPaths, closeDiff, currentSection, openLink, openPullRequest, run, runExt, selectProject } from "@/lib/commands"
+import { pageKeys, updaterEnabled } from "@/lib/extensions"
 import { keyNav } from "@/lib/keys"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
@@ -46,13 +47,13 @@ export default function App() {
     }
   }, [])
 
-  useEffect(() => scheduleUpdateChecks(), [])
+  useEffect(() => (updaterEnabled() ? scheduleUpdateChecks() : undefined), [])
 
   // The first launch on a newer version says so once, with what changed; the app only (the browser
-  // dev bridge has no version of its own).
+  // dev bridge has no version of its own), and not in a host app without updates (its version isn't Retrace's).
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
-    if (!inTauri) return
+    if (!inTauri || !updaterEnabled()) return
     import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion, () => {})
   }, [])
   const notes = useReleaseNotes({ version, releases: releases(), storageKey: "retrace.seenVersion" })
@@ -83,19 +84,9 @@ export default function App() {
   }, [qc, projectId])
 
   useEffect(() => {
-    // ⌘ shortcuts also sit in the native menu; `run` drops the second of the two calls.
-    const MOD: Record<string, Parameters<typeof run>[0]> = {
-      "\\": "toggleProjects",
-      f: "find",
-      r: "refresh",
-      ",": "settings",
-      j: "toggleDiff",
-      o: "addProject",
-      "1": "showCommits",
-      "2": "showIssues",
-      "3": "showPrs",
-      "4": "showActions",
-    }
+    // ⌘ shortcuts also sit in the native menu; `run` drops the second of the two calls. A host app
+    // may move or add some (src/ext.ts).
+    const MOD = pageKeys()
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
       const s = ui.get()
@@ -112,10 +103,10 @@ export default function App() {
       // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
       if (typing || document.querySelector("[role=dialog], [role=menu]")) return
       const mod = e.metaKey || e.ctrlKey
-      const command = mod && !e.shiftKey && !e.altKey ? MOD[e.key.toLowerCase()] : undefined
+      const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
       if (command) {
         e.preventDefault()
-        return run(command)
+        return "ext" in command ? runExt(command.ext) : run(command.builtin)
       }
       if (mod || e.altKey) return
       if (e.key.toLowerCase() === "f") return run("toggleFocus")

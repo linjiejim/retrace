@@ -44,6 +44,7 @@ import {
   type SavedView,
 } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
+import { appName } from "@/lib/extensions"
 import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
 import { keyNav } from "@/lib/keys"
@@ -1086,7 +1087,7 @@ function PrLink({ n, title, state, draft, url }: { n: number; title?: string; st
   const elsewhere = !!url && (!webUrl || !inRepo(url, webUrl, "pull/"))
   const tone = state === "merged" ? "text-primary" : state === "closed" ? "text-destructive" : draft ? "text-faint-foreground" : "text-success"
   return (
-    <Tooltip content={elsewhere ? t("Open PR #{n} in the browser", { n }) : t("See PR #{n} here", { n })}>
+    <Tooltip content={elsewhere ? t("Open PR #{n} in the browser", { n }) : t("See PR #{n} here", { n, name: appName() })}>
       <button
         onClick={() => (elsewhere ? openLink(url!) : showPr(n))}
         className="-mx-1 inline-flex max-w-full items-center gap-1.5 rounded-xs px-1 text-left hover:bg-accent"

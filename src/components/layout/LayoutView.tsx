@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { Tooltip } from "@/components/ui/tooltip"
 import { Logo } from "@/components/app/Logo"
+import { extensions } from "@/lib/extensions"
 
 interface PanelInfo extends Edges {
   id: PanelId
@@ -62,7 +63,7 @@ function startDrag(id: PanelId, e: React.PointerEvent) {
 /**
  * The bar on top of every view: title-bar height and traffic-light inset when it touches those
  * edges. It is a size container (`@container/header`), so views hide secondary controls when narrow.
- * The view in the window's top-left corner also carries the logo.
+ * The view in the window's top-left corner also carries the logo (or a host app's brand, src/ext.ts).
  */
 export function PanelHeader({ children, className }: { children?: ReactNode; className?: string }) {
   const { id, top, left, editable } = usePanel()
@@ -85,10 +86,15 @@ export function PanelHeader({ children, className }: { children?: ReactNode; cla
           <GripVertical className="size-3.5" />
         </button>
       </Tooltip>}
-      {top && left && <Logo className="mr-1.5" />}
+      {top && left && <Brand />}
       {children}
     </div>
   )
+}
+
+function Brand() {
+  const brand = extensions().brand
+  return brand ? <div className="mr-1.5 flex shrink-0 items-center">{brand()}</div> : <Logo className="mr-1.5" />
 }
 
 const OVERLAY: Record<Side, string> = {

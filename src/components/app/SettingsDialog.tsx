@@ -6,6 +6,7 @@ import { useAppearance, type Appearance } from "@/lib/appearance"
 import { run } from "@/lib/commands"
 import { t, type LangPref } from "@/lib/i18n"
 import { prefs as uiPrefs, useStore, type FileIconTheme } from "@/lib/store"
+import { appName, updaterEnabled } from "@/lib/extensions"
 import { checkForUpdates } from "@/lib/updater"
 import type { Prefs } from "@/lib/types"
 import { usePrefs } from "@/hooks/queries"
@@ -191,7 +192,7 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
               }
             />
           </SettingsSection>
-          {inTauri && (
+          {inTauri && updaterEnabled() && (
             <UpdatesSection
               onWhatsNew={() => {
                 onOpenChange(false)
@@ -219,7 +220,7 @@ function IconSample({ theme }: { theme: FileIconTheme }) {
   )
 }
 
-/** The app only: the browser dev bridge has nothing to update. */
+/** The app only: the browser dev bridge has nothing to update (nor has a host app that turns updates off). */
 function UpdatesSection({ onWhatsNew }: { onWhatsNew: () => void }) {
   const autoUpdate = useStore(uiPrefs, (s) => s.autoUpdate)
   const [version, setVersion] = useState<string | null>(null)
@@ -240,7 +241,7 @@ function UpdatesSection({ onWhatsNew }: { onWhatsNew: () => void }) {
         control={<Switch checked={autoUpdate} onCheckedChange={(v) => uiPrefs.set({ autoUpdate: v })} />}
       />
       <SettingRow
-        label={version ? t("Retrace {version}", { version }) : "Retrace"}
+        label={version ? t("{name} {version}", { name: appName(), version }) : appName()}
         control={
           <Button size="sm" loading={checking} onClick={() => void checkNow()}>
             {t("Check now")}

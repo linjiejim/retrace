@@ -4,6 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Search, SlidersHorizontal, Tag, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { openPullRequest, pickRow, run, showFileHistory } from "@/lib/commands"
+import { appName } from "@/lib/extensions"
 import { ago, dateTime, relativeTime, shortHash, tildify } from "@/lib/display"
 import { keyNav } from "@/lib/keys"
 import { prefs, selectionKey, ui, useStore, type Selection } from "@/lib/store"
@@ -901,7 +902,7 @@ const GraphRow = memo(function GraphRow(p: {
         <span className="min-w-0 flex-1 truncate font-medium">{p.compareLabel}</span>
         <span className="shrink-0 text-caption tabular text-faint-foreground">{tp("{n} commit", "{n} commits", p.compareAhead)}</span>
         {p.comparePr !== undefined && (
-          <Tooltip content={t("See PR #{n} here", { n: p.comparePr })}>
+          <Tooltip content={t("See PR #{n} here", { n: p.comparePr, name: appName() })}>
             <button
               onClick={(e) => {
                 e.stopPropagation()
