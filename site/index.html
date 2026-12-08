@@ -57,7 +57,7 @@
               <span data-i18n="hero.github">Star on GitHub</span>
             </a>
           </div>
-          <p class="meta"><span data-i18n="hero.meta">macOS 13+ · Apple silicon & Intel · Free and open source (MIT)</span> · <span class="version">v0.8.0</span></p>
+          <p class="meta"><span data-i18n="hero.meta">macOS 13+ · Apple silicon & Intel · Free and open source (MIT)</span> · <span class="version">v0.9.0</span></p>
         </div>
         <a class="scroll-hint" href="#window" aria-label="Scroll"><span></span></a>
       </section>
@@ -79,7 +79,7 @@
         <ol class="legend">
           <li data-pin="1"><b>1</b><span data-i18n-html="pin.1"><strong>The trunk holds column 0.</strong> Agent branches join from the right, so main is always one straight line.</span></li>
           <li data-pin="2"><b>2</b><span data-i18n-html="pin.2"><strong>Worktrees, folded.</strong> Active, merged and branch-only trees each live in one menu.</span></li>
-          <li data-pin="3"><b>3</b><span data-i18n-html="pin.3"><strong>Pull requests, issues and Actions.</strong> Read from your own gh beside the commits, filtered by label group; squash and merge commits open their PR in one click.</span></li>
+          <li data-pin="3"><b>3</b><span data-i18n-html="pin.3"><strong>Pull requests, issues and Actions.</strong> Read from your own gh beside the commits, filtered by label group, relabeled in place; squash and merge commits open their PR in one click.</span></li>
           <li data-pin="4"><b>4</b><span data-i18n-html="pin.4"><strong>Diffs that read well.</strong> Side by side, highlighted off the main thread.</span></li>
         </ol>
       </section>
@@ -130,7 +130,7 @@
       <!-- Read-only: the commands Retrace never runs get struck out, one by one. -->
       <section class="readonly" id="readonly">
         <div class="readonly-copy">
-          <h2 class="section-title" data-i18n-html="ro.title">Two writes. <span>That's it.</span></h2>
+          <h2 class="section-title" data-i18n-html="ro.title">Three writes. <span>That's it.</span></h2>
           <p class="section-lede" data-i18n="ro.lede">Agents are busy in those trees. Retrace reads with GIT_OPTIONAL_LOCKS=0, never takes the index lock, and lists changes with plumbing that doesn't touch the index.</p>
         </div>
         <div class="term" id="term">
@@ -144,6 +144,7 @@
             <li class="no"><code>git stash drop</code><em data-i18n="ro.never">never</em></li>
             <li class="yes"><code>git fetch</code><em data-i18n="ro.fetch">remote-tracking branches only · can be off · a PR's missing commits as objects, no refs</em></li>
             <li class="yes"><code>git worktree remove · git update-ref -d</code><em data-i18n="ro.remove">merged worktrees &amp; branches, with their settings · after you confirm · Undo for branches · their copy on origin only if you tick it</em></li>
+            <li class="yes"><code>gh api graphql</code><em data-i18n="ro.labels">an issue's or PR's labels, as you tick them · nothing else on GitHub</em></li>
           </ol>
         </div>
       </section>
@@ -181,7 +182,7 @@
 
       <section class="download" id="download">
         <img src="icon.png" alt="" width="88" height="88" class="dl-icon" />
-        <h2 class="section-title" data-i18n-html="dl.title">Retrace <span class="version">v0.8.0</span></h2>
+        <h2 class="section-title" data-i18n-html="dl.title">Retrace <span class="version">v0.9.0</span></h2>
         <p class="section-lede" data-i18n="dl.lede">Free and open source. macOS 13 or later.</p>
         <div class="cta center" id="dl-buttons">
           <a class="btn primary" href="https://github.com/linjiejim/retrace/releases/latest" data-i18n="dl.latest">Download the latest release</a>
