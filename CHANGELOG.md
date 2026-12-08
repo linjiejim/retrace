@@ -2,6 +2,21 @@
 
 [中文](CHANGELOG.zh-CN.md)
 
+## 0.9.0 · 2026-12-08
+
+### New
+
+- **Labels, changed in place.** Press L on an issue or a pull request (or right-click it, or use the pencil in its detail) and tick its labels from the repository's own, grouped the way the filters are; a priority (P0–P9) replaces the other one. The change goes to GitHub when the list closes, so a wrong tick can be undone first. It's the one thing Retrace writes to GitHub, and it never makes a new label.
+
+### Improved
+
+- **A title row in two.** The graph area's header now has two rows: the sections (*Commits*, *Issues*, *PRs*, *Actions*) on top, as tabs, and under them which part you're looking at: the main tree, worktrees in progress, merged ones and other branches, or a list's state and filters. The group names have room again instead of shrinking to icons.
+- **Lists that line up.** Issues, pull requests and runs share one compact two-line row: the time always top right, labels on the second line, so more fit on screen.
+
+### Fixed
+
+- **Menus keep the keys.** With a right-click menu open, ↑ / ↓ move through the menu, not the list behind it.
+
 ## 0.8.0 · 2026-12-07
 
 ### New
