@@ -1,6 +1,6 @@
 import type { GhSection, SortKey } from "./board"
 import { useSyncExternalStore } from "react"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, isValid, type Node } from "./layout"
+import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, fitViews, hostSlots, isValid, PANELS, type Node } from "./layout"
 import type { Candidate } from "./types"
 import type { LangPref } from "./i18n"
 
@@ -202,6 +202,18 @@ let previewing = false
 prefs.subscribe(() => {
   if (!previewing) savePrefs()
 })
+
+/**
+ * The saved layouts with the host's views (src/ext.ts `views`), once the host is known (`mount`):
+ * new ones go in at the right edge, ones it no longer has go. Without a host: nothing changes.
+ */
+export function fitHostViews() {
+  const p = prefs.get()
+  const hosts = hostSlots()
+  const layout = fitViews(p.layout, PANELS, hosts)
+  const focusLayout = fitViews(p.focusLayout, FOCUS_PANELS, hosts)
+  if (layout !== p.layout || focusLayout !== p.focusLayout) prefs.set({ layout, focusLayout })
+}
 
 /** Change the prefs on screen only (a divider mid-drag); `savePrefs()`, or the next `prefs.set`, stores them. */
 export function previewPrefs(patch: Partial<Prefs>) {

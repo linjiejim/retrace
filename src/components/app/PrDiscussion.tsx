@@ -99,7 +99,11 @@ function DiscussionBody({
       {posts.map(({ post, threads }, i) => (
         <article key={post.id ?? `${post.url}-${i}`} className="space-y-2">
           <PostHeader post={post} />
-          {post.body.trim() && <div className="text-body">{md(post.body)}</div>}
+          {post.body.trim() && (
+            <div data-excerpt="comment" data-excerpt-url={post.url ?? undefined} data-excerpt-author={post.author ?? undefined} className="text-body">
+              {md(post.body)}
+            </div>
+          )}
           {threads.map((th, j) => (
             <Thread key={j} thread={th} md={md} onFile={onFile} />
           ))}
@@ -246,7 +250,11 @@ function Reply({ reply, md }: { reply: PrReply; md: (text: string) => React.Reac
         <span className="flex-1" />
         {reply.url && <LinkOut url={reply.url} />}
       </div>
-      {reply.body.trim() && <div className="text-body">{md(reply.body)}</div>}
+      {reply.body.trim() && (
+        <div data-excerpt="comment" data-excerpt-url={reply.url ?? undefined} data-excerpt-author={reply.author ?? undefined} className="text-body">
+          {md(reply.body)}
+        </div>
+      )}
     </div>
   )
 }

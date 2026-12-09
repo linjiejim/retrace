@@ -1166,7 +1166,9 @@ function TaskButton({ value, hint, disabled, thing }: { value: string; hint: str
 function IssueText({ detail: d, md }: { detail: IssueDetail; md: (text: string) => React.ReactNode }) {
   return (
     <>
-      <section className="border-t pt-4 text-body">{d.body.trim() ? md(d.body) : <p className="text-muted-foreground">{t("No description.")}</p>}</section>
+      <section data-excerpt="body" className="border-t pt-4 text-body">
+        {d.body.trim() ? md(d.body) : <p className="text-muted-foreground">{t("No description.")}</p>}
+      </section>
       {d.comments.length > 0 && (
         <section className="space-y-5 border-t pt-4">
           <h3 className="text-small font-medium text-muted-foreground">
@@ -1174,7 +1176,7 @@ function IssueText({ detail: d, md }: { detail: IssueDetail; md: (text: string) 
             {d.moreComments && ` · ${t("the latest {n} shown", { n: d.comments.length })}`}
           </h3>
           {d.comments.map((c, i) => (
-            <article key={`${c.url}-${i}`} className="space-y-1.5">
+            <article key={`${c.url}-${i}`} data-excerpt="comment" data-excerpt-url={c.url} data-excerpt-author={c.author} className="space-y-1.5">
               <div className="flex items-center gap-1.5 text-small">
                 <span className="font-medium">{c.author}</span>
                 {c.at && <span className="text-faint-foreground" title={dateTime(c.at)}>{ago(c.at)}</span>}

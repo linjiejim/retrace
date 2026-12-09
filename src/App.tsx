@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
 import { keyHandler } from "@/lib/app-keys"
 import { addPaths, openLink, selectProject } from "@/lib/commands"
-import { extSection, updaterEnabled } from "@/lib/extensions"
+import { extSection, extViews, updaterEnabled } from "@/lib/extensions"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
 import { prefs, ui, useStore } from "@/lib/store"
@@ -100,7 +100,16 @@ export default function App() {
       case "diff":
         return <DiffPanel />
     }
+    const view = extViews().find((v) => v.id === id)
+    return view ? <view.Body /> : null
   }, [])
+  // A host's views that don't show now keep their place and take no space, as a hidden built-in one.
+  // The list of views is fixed when the app mounts, so these hooks are called the same way each time.
+  const shown = extViews().map((v) => [v.id, v.useShown()] as const)
+  const offKey = shown
+    .filter(([, on]) => !on)
+    .map(([id]) => id)
+    .join("\n")
   // The diff closes like any hidden view: it keeps its place in the layout and gives up its space.
   // Issues and runs have no files, nor does the PR section before a pull request is opened.
   const section = useSection()
@@ -108,10 +117,10 @@ export default function App() {
   const host = extSection(section)
   const noChanges = section === "issues" || section === "actions" || (section === "prs" && !prOpen) || (!!host && !host.changes)
   const hidden = useMemo(
-    () => [...(collapsed ? (["projects"] as const) : []), ...(diffOpen ? [] : (["diff"] as const)), ...(noChanges ? (["changes"] as const) : [])],
-    [collapsed, diffOpen, noChanges],
+    () => [...(collapsed ? ["projects"] : []), ...(diffOpen ? [] : ["diff"]), ...(noChanges ? ["changes"] : []), ...(offKey ? offKey.split("\n") : [])],
+    [collapsed, diffOpen, noChanges, offKey],
   )
-  const focusHidden = useMemo(() => (noChanges ? (["changes"] as PanelId[]) : NONE), [noChanges])
+  const focusHidden = useMemo(() => [...(noChanges ? ["changes"] : NONE), ...(offKey ? offKey.split("\n") : [])], [noChanges, offKey])
 
   return (
     <div className="h-full overflow-hidden">

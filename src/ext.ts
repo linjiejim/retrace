@@ -47,6 +47,63 @@ export interface RetraceExtensions {
   projectBadge?: ComponentType<{ project: ExtProject }>
   /** Buttons after "Copy as task" on an issue's detail and a failed run's, and on a pull request's card. */
   taskActions?: TaskAction[]
+  /**
+   * Views of the host's own, in the window's layout like the built-in four: docked anywhere by the
+   * grip on their header, resized by the dividers, kept in the saved layout. A new one goes in as
+   * a column at the right edge. While `useShown` says no it keeps its place and takes no space.
+   */
+  views?: ExtView[]
+  /**
+   * Something picked in the main window that can be quoted: text selected inside an issue's or a
+   * pull request's description or one of their comments (told when the selection settles), or lines
+   * picked by their numbers in a diff. Only new picks are told; the host decides when its own UI
+   * for one goes away. Without it nothing is watched and lines in a diff can't be picked.
+   */
+  onExcerpt?: (excerpt: ExtExcerpt) => void
+}
+
+/** What was picked, where it shows (in the window, for something placed beside it), and where it's from. */
+export interface ExtExcerpt {
+  /** The picked text, at most 2000 characters (the lines' text for a diff, as far as the diff has them). */
+  text: string
+  rect: { x: number; y: number; w: number; h: number }
+  project: { id: string; repo: string | null }
+  source:
+    | {
+        kind: "issue" | "pr"
+        number: number
+        title: string
+        url: string
+        /** Picked in a comment, not the description. */
+        comment?: { url: string; author: string | null }
+      }
+    | {
+        kind: "diff"
+        path: string
+        /** First and last line, 1-based, on `side`. */
+        lines: [number, number]
+        side: "old" | "new"
+        /** The pull request the diff is shown for. */
+        pr?: number
+        /** The commit the diff is of. */
+        commit?: string
+      }
+}
+
+/** A host's view in the layout. */
+export interface ExtView {
+  /** Unique, and not one of the built-in views (projects, changes, graph, diff). */
+  id: string
+  /** Its name, as shown (the host translates it): the grip's tooltip and the label while dragging. */
+  title: string
+  /** Its width when it docks into a row (a column of its own), in px. */
+  width: number
+  /** The smallest it can get, in px. */
+  min: { w: number; h: number }
+  /** A hook: whether it shows now. */
+  useShown: () => boolean
+  /** What it shows. Put a `ViewHeader` on top: it carries the grip, and clears the traffic lights in the top-left corner. */
+  Body: ComponentType
 }
 
 /** A button the host adds where a task can start: an issue, a failed run, a pull request. */
@@ -139,6 +196,12 @@ export { currentContext, subscribeContext } from "@/lib/context"
  * false when the project hasn't the branch, locally or on a remote).
  */
 export { selectProject, showBranch, showItem, showPr, showSection } from "@/lib/commands"
+
+/**
+ * The bar on top of every view (title-bar height where it touches the window's top edge, room for
+ * the traffic lights in the top-left corner, the grip that moves the view). A host view's header.
+ */
+export { PanelHeader as ViewHeader } from "@/components/layout/LayoutView"
 
 /**
  * Where tooltips, popovers, menus and selects open: the page's body unless set. A floating panel
