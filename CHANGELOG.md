@@ -2,6 +2,21 @@
 
 [中文](CHANGELOG.zh-CN.md)
 
+## 0.10.0 · 2026-12-09
+
+### New
+
+- **Your own label groups.** Labels that belong together but share no prefix (say *agent* and *human*, or *doing* and *blocked*) can be made into a group, in the order you choose. A group is a filter, a way to group the list, and a section of the label picker. Set them up under *Label groups…* in the view menu; they're kept per project.
+- **Grouped lists.** Issues by priority, a label group, a prefix (`area:*`), assignee or linked pull request (and milestone, when the repository uses them); pull requests by review, CI or author; runs by workflow. A group folds with a click and stays folded. An issue with two areas shows up under both.
+- **Sorting.** Issues and pull requests by recently updated, created, or priority.
+- **Saved views.** A state, filters, grouping and sort, saved under a name and switched in one click. *All*, *Assigned to me*, *Waiting for my review* and *Opened by me* come built in; yours stay in their project unless you make them available everywhere. The view menu shows how many items each one has.
+
+### Improved
+
+- **"None" in every filter**, to find what hasn't been sorted yet. Prefix groups now come from all of the repository's labels, so the filters stay the same when you switch between open and closed.
+- **Labels in a steady order** on each row: priority, your groups, prefix groups, then the rest. The ones the list is grouped by aren't repeated.
+- **The filter row fits.** In a narrow window the filters fold into *Filters* one by one instead of wrapping.
+
 ## 0.9.0 · 2026-12-08
 
 ### New
