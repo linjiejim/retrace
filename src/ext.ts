@@ -53,6 +53,41 @@ export interface RetraceExtensions {
    * a column at the right edge. While `useShown` says no it keeps its place and takes no space.
    */
   views?: ExtView[]
+  /**
+   * Something picked in the main window that can be quoted: text selected inside an issue's or a
+   * pull request's description or one of their comments (told when the selection settles), or lines
+   * picked by their numbers in a diff. Only new picks are told; the host decides when its own UI
+   * for one goes away. Without it nothing is watched and lines in a diff can't be picked.
+   */
+  onExcerpt?: (excerpt: ExtExcerpt) => void
+}
+
+/** What was picked, where it shows (in the window, for something placed beside it), and where it's from. */
+export interface ExtExcerpt {
+  /** The picked text, at most 2000 characters (the lines' text for a diff, as far as the diff has them). */
+  text: string
+  rect: { x: number; y: number; w: number; h: number }
+  project: { id: string; repo: string | null }
+  source:
+    | {
+        kind: "issue" | "pr"
+        number: number
+        title: string
+        url: string
+        /** Picked in a comment, not the description. */
+        comment?: { url: string; author: string | null }
+      }
+    | {
+        kind: "diff"
+        path: string
+        /** First and last line, 1-based, on `side`. */
+        lines: [number, number]
+        side: "old" | "new"
+        /** The pull request the diff is shown for. */
+        pr?: number
+        /** The commit the diff is of. */
+        commit?: string
+      }
 }
 
 /** A host's view in the layout. */

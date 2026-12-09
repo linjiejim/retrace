@@ -11,6 +11,7 @@ import { api } from "@/lib/api"
 import { resolveLang, setLang } from "@/lib/i18n"
 import { fitHostViews, prefs, useStore } from "@/lib/store"
 import { setExtensions } from "@/lib/extensions"
+import { watchTextExcerpts } from "@/lib/excerpt"
 import type { RetraceExtensions } from "./ext"
 import App from "./App"
 
@@ -65,6 +66,7 @@ function quietContextMenu(e: MouseEvent) {
 export function mount(extensions: RetraceExtensions = {}) {
   setExtensions(extensions)
   fitHostViews()
+  watchTextExcerpts()
   window.addEventListener("contextmenu", quietContextMenu)
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

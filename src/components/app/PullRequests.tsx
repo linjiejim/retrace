@@ -263,7 +263,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
       {/* Read from the list, the description isn't here yet: it comes with the PR's own read. */}
       {pr.body === null && <DescriptionSkeleton />}
       {body && showBody && target && (
-        <div className="mt-2 border-t pt-2">
+        <div data-excerpt="body" className="mt-2 border-t pt-2">
           <Suspense fallback={<Skeleton className="h-3 w-1/2" />}>
             <Markdown compact remoteImages text={body} path="" projectId={projectId} target={target} />
           </Suspense>
