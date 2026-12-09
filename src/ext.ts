@@ -47,6 +47,28 @@ export interface RetraceExtensions {
   projectBadge?: ComponentType<{ project: ExtProject }>
   /** Buttons after "Copy as task" on an issue's detail and a failed run's, and on a pull request's card. */
   taskActions?: TaskAction[]
+  /**
+   * Views of the host's own, in the window's layout like the built-in four: docked anywhere by the
+   * grip on their header, resized by the dividers, kept in the saved layout. A new one goes in as
+   * a column at the right edge. While `useShown` says no it keeps its place and takes no space.
+   */
+  views?: ExtView[]
+}
+
+/** A host's view in the layout. */
+export interface ExtView {
+  /** Unique, and not one of the built-in views (projects, changes, graph, diff). */
+  id: string
+  /** Its name, as shown (the host translates it): the grip's tooltip and the label while dragging. */
+  title: string
+  /** Its width when it docks into a row (a column of its own), in px. */
+  width: number
+  /** The smallest it can get, in px. */
+  min: { w: number; h: number }
+  /** A hook: whether it shows now. */
+  useShown: () => boolean
+  /** What it shows. Put a `ViewHeader` on top: it carries the grip, and clears the traffic lights in the top-left corner. */
+  Body: ComponentType
 }
 
 /** A button the host adds where a task can start: an issue, a failed run, a pull request. */
@@ -139,6 +161,12 @@ export { currentContext, subscribeContext } from "@/lib/context"
  * false when the project hasn't the branch, locally or on a remote).
  */
 export { selectProject, showBranch, showItem, showPr, showSection } from "@/lib/commands"
+
+/**
+ * The bar on top of every view (title-bar height where it touches the window's top edge, room for
+ * the traffic lights in the top-left corner, the grip that moves the view). A host view's header.
+ */
+export { PanelHeader as ViewHeader } from "@/components/layout/LayoutView"
 
 /**
  * Where tooltips, popovers, menus and selects open: the page's body unless set. A floating panel

@@ -4,7 +4,7 @@
 import { api, pickFolders } from "./api"
 import { keyNav } from "./keys"
 import { t } from "./i18n"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT } from "./layout"
+import { defaultFocusLayout, defaultLayout } from "./layout"
 import { queryClient } from "./query"
 import { isGhSection, prefs, selectionKey, ui, type Section, type Selection } from "./store"
 import { labelChanges, readBoard, type Board } from "./board"
@@ -412,7 +412,7 @@ export const commands = {
   toggleFoldBranches: () => prefs.set((p) => ({ otherBranches: true, foldBranches: !(p.otherBranches && p.foldBranches) })),
   /** Back to the first-run view: the sketch layout, projects shown, diff closed. */
   resetLayout: () => {
-    prefs.set({ layout: DEFAULT_LAYOUT, focusLayout: DEFAULT_FOCUS_LAYOUT, projectsCollapsed: false })
+    prefs.set({ layout: defaultLayout(), focusLayout: defaultFocusLayout(), projectsCollapsed: false })
     closeDiff()
   },
 }

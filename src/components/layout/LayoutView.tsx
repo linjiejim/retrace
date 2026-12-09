@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { GripVertical } from "lucide-react"
-import { edgesOf, minSize, movePanel, PANEL_TITLE, removePanel, resize, type Edges, type Node, type PanelId, type Side } from "@/lib/layout"
+import { edgesOf, hostView, isBuiltin, minSize, movePanel, PANEL_TITLE, removePanel, resize, type Edges, type Node, type PanelId, type Side } from "@/lib/layout"
 import { createStore, prefs, previewPrefs, savePrefs, useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { t } from "@/lib/i18n"
@@ -16,6 +16,9 @@ interface PanelInfo extends Edges {
 }
 const PanelContext = createContext<PanelInfo>({ id: "graph", top: true, left: true, editable: true })
 export const usePanel = () => useContext(PanelContext)
+
+/** A view's name, as shown: the built-in ones through t(), a host's as the host gave it. */
+const titleOf = (id: PanelId) => (isBuiltin(id) ? t(PANEL_TITLE[id]) : (hostView(id)?.title ?? id))
 
 const drag = createStore<{ id: PanelId | null; target: PanelId | null; side: Side | null; x: number; y: number }>({
   id: null,
@@ -77,9 +80,9 @@ export function PanelHeader({ children, className }: { children?: ReactNode; cla
         className,
       )}
     >
-      {editable && <Tooltip content={t("Drag “{name}” to rearrange", { name: t(PANEL_TITLE[id]) })} delayDuration={600}>
+      {editable && <Tooltip content={t("Drag “{name}” to rearrange", { name: titleOf(id) })} delayDuration={600}>
         <button
-          aria-label={t("Move “{name}”", { name: t(PANEL_TITLE[id]) })}
+          aria-label={t("Move “{name}”", { name: titleOf(id) })}
           onPointerDown={(e) => startDrag(id, e)}
           className="inline-flex h-6 w-4 shrink-0 cursor-grab items-center justify-center rounded-xs text-faint-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/header:opacity-100"
         >
@@ -143,7 +146,7 @@ function DragLabel() {
   if (!dragging) return null
   return (
     <div className="pointer-events-none fixed z-(--z-overlay) rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground" style={{ left: x + 12, top: y + 12 }}>
-      {t("Move “{name}”", { name: t(PANEL_TITLE[dragging]) })} · {t("Esc to cancel")}
+      {t("Move “{name}”", { name: titleOf(dragging) })} · {t("Esc to cancel")}
     </div>
   )
 }

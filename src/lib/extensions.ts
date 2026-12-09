@@ -1,7 +1,7 @@
 // What a host app passed to `mount` (see src/ext.ts), and the shortcuts that follow from it. Retrace
 // on its own has none: every getter falls back to Retrace's own name and keys.
 
-import type { ExtCommand, ExtSection, RetraceExtensions } from "@/ext"
+import type { ExtCommand, ExtSection, ExtView, RetraceExtensions } from "@/ext"
 import type { CommandId } from "./commands"
 
 let current: RetraceExtensions = {}
@@ -17,6 +17,10 @@ export const appName = () => current.appName ?? "Retrace"
 export const updaterEnabled = () => !current.disable?.updater
 
 const NO_SECTIONS: ExtSection[] = []
+const NO_VIEWS: ExtView[] = []
+
+/** The host's views in the layout (src/ext.ts `views`). */
+export const extViews = (ext: RetraceExtensions = current): ExtView[] => ext.views ?? NO_VIEWS
 
 /** The host's sections of the graph area, after the built-in four. */
 export const extSections = (ext: RetraceExtensions = current): ExtSection[] => ext.sections ?? NO_SECTIONS

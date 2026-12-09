@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, MIN_SIZE, edgesOf, isValid, minSize, movePanel, panelsIn, removePanel, resize, type Node } from "./layout"
+import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, MIN_SIZE, PANELS, edgesOf, fitViews, isValid, minSize, movePanel, panelsIn, removePanel, resize, type Node } from "./layout"
 
 const ids = (n: Node) => panelsIn(n).sort()
 
@@ -83,5 +83,45 @@ describe("layout", () => {
     const grow = resize(DEFAULT_LAYOUT, [], 0, 1, 5000, [260, 1000], [220, 320])
     if (grow.type !== "split") throw new Error()
     expect(grow.children[0].size).toBe(260 + 1000 - 320)
+  })
+
+  describe("a host's views (src/ext.ts views)", () => {
+    const jimmy = { id: "jimmy", width: 380 }
+
+    it("go in as a column at the right edge, and the layout stays valid", () => {
+      const l = fitViews(DEFAULT_LAYOUT, PANELS, [jimmy])
+      expect(isValid(l)).toBe(true)
+      expect(ids(l)).toEqual(["changes", "diff", "graph", "jimmy", "projects"])
+      expect(l.type === "split" && l.dir === "row" && l.children.at(-1)).toEqual({ node: { type: "panel", id: "jimmy" }, size: 380, fixed: true })
+      expect(edgesOf(l).get("projects")).toEqual({ top: true, left: true })
+    })
+
+    it("change nothing when they're already there, or when there are none", () => {
+      const l = fitViews(DEFAULT_LAYOUT, PANELS, [jimmy])
+      expect(fitViews(l, PANELS, [jimmy])).toBe(l)
+      expect(fitViews(DEFAULT_LAYOUT, PANELS, [])).toBe(DEFAULT_LAYOUT)
+    })
+
+    it("dock like the built-in ones, and stay put where they were docked", () => {
+      let l = fitViews(DEFAULT_LAYOUT, PANELS, [jimmy])
+      l = movePanel(l, "jimmy", "projects", "bottom")
+      expect(isValid(l)).toBe(true)
+      expect(fitViews(l, PANELS, [jimmy])).toBe(l)
+      l = movePanel(l, "diff", "jimmy", "center")
+      expect(ids(l)).toEqual(["changes", "diff", "graph", "jimmy", "projects"])
+    })
+
+    it("go when the host no longer has them", () => {
+      const l = fitViews(DEFAULT_LAYOUT, PANELS, [jimmy])
+      expect(fitViews(l, PANELS, [])).toEqual(DEFAULT_LAYOUT)
+    })
+
+    it("are kept by the stored layout's check, but not a second built-in view or a repeated id", () => {
+      const l = fitViews(DEFAULT_LAYOUT, PANELS, [jimmy])
+      expect(isValid(l)).toBe(true)
+      expect(isValid(fitViews(DEFAULT_FOCUS_LAYOUT, FOCUS_PANELS, [jimmy]), FOCUS_PANELS)).toBe(true)
+      const twice: Node = { type: "split", dir: "row", children: [{ node: l, size: 1 }, { node: { type: "panel", id: "jimmy" }, size: 1 }] }
+      expect(isValid(twice)).toBe(false)
+    })
   })
 })

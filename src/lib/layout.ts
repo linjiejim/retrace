@@ -1,10 +1,20 @@
 // The window is a tree of splits with the four views as leaves; every view appears exactly once.
 // Views move by docking onto another view's edge (or swapping with it); splitters resize siblings.
+// A host app (src/ext.ts `views`) adds views of its own: they dock, resize and hide like these.
 
-export type PanelId = "projects" | "changes" | "graph" | "diff"
-export const PANELS: PanelId[] = ["projects", "changes", "graph", "diff"]
+import { extensions } from "./extensions"
+
+export type BuiltinId = "projects" | "changes" | "graph" | "diff"
+/** A view: one of the built-in four, or a host's (its `ExtView.id`). */
+export type PanelId = string
+export const PANELS: BuiltinId[] = ["projects", "changes", "graph", "diff"]
 /** English names; show them through t(). */
-export const PANEL_TITLE: Record<PanelId, string> = { projects: "Projects", changes: "Changes", graph: "Graph", diff: "Diff" }
+export const PANEL_TITLE: Record<BuiltinId, string> = { projects: "Projects", changes: "Changes", graph: "Graph", diff: "Diff" }
+
+export const isBuiltin = (id: PanelId): id is BuiltinId => (PANELS as string[]).includes(id)
+
+/** A host's view by its id (undefined for the built-in ones and anything else). */
+export const hostView = (id: PanelId) => extensions().views?.find((v) => v.id === id)
 
 export type Dir = "row" | "column"
 /** `fixed`: size is in px; otherwise a flex weight shared with the siblings. */
@@ -22,12 +32,15 @@ export const PROJECTS_WIDTH = 220
 export const LEFT_WIDTH = 300
 
 /** Smallest each view can get, in px. Splits add these up along their axis (see `minSize`). */
-export const MIN_SIZE: Record<PanelId, { w: number; h: number }> = {
+export const MIN_SIZE: Record<BuiltinId, { w: number; h: number }> = {
   projects: { w: 160, h: 96 },
   changes: { w: 220, h: 140 },
   graph: { w: 320, h: 140 },
   diff: { w: 320, h: 160 },
 }
+
+/** Smallest a view can get: the built-in table, a host view's own `min`, else nothing. */
+export const minOf = (id: PanelId): { w: number; h: number } => (isBuiltin(id) ? MIN_SIZE[id] : (hostView(id)?.min ?? { w: 0, h: 0 }))
 
 const panel = (id: PanelId): Node => ({ type: "panel", id })
 const split = (dir: Dir, children: Child[]): Node => ({ type: "split", dir, children })
@@ -39,7 +52,7 @@ export const DEFAULT_LAYOUT: Node = split("row", [
 ])
 
 /** Focus mode: just the file list and the diff, side by side. Resized like the main layout, saved apart. */
-export const FOCUS_PANELS: PanelId[] = ["changes", "diff"]
+export const FOCUS_PANELS: BuiltinId[] = ["changes", "diff"]
 export const DEFAULT_FOCUS_LAYOUT: Node = split("row", [
   { node: panel("changes"), size: 1 },
   { node: panel("diff"), size: 3.2 },
@@ -49,7 +62,7 @@ const NO_HIDDEN: ReadonlySet<PanelId> = new Set()
 
 /** Smallest size of `node` along `axis` ("row" = width, "column" = height); hidden views count as 0. */
 export function minSize(node: Node, axis: Dir, hidden: ReadonlySet<PanelId> = NO_HIDDEN): number {
-  if (node.type === "panel") return hidden.has(node.id) ? 0 : axis === "row" ? MIN_SIZE[node.id].w : MIN_SIZE[node.id].h
+  if (node.type === "panel") return hidden.has(node.id) ? 0 : axis === "row" ? minOf(node.id).w : minOf(node.id).h
   const mins = node.children.map((c) => minSize(c.node, axis, hidden)).filter((m) => m > 0)
   if (mins.length === 0) return 0
   // Along the split's own axis the children sit side by side (plus 1px dividers); across it they overlap.
@@ -62,19 +75,53 @@ export function panelsIn(node: Node, out: PanelId[] = []): PanelId[] {
   return out
 }
 
-/** Every view (of `expected`) exactly once, sane sizes. Anything else (old or hand-edited storage) is rejected. */
-export function isValid(node: unknown, expected: PanelId[] = PANELS): node is Node {
+/**
+ * Every view of `expected` exactly once, sane sizes. Other ids may be there once each (a host's
+ * views: `fitViews` keeps the ones the host still has) but not another built-in view. Anything else
+ * (old or hand-edited storage) is rejected.
+ */
+export function isValid(node: unknown, expected: BuiltinId[] = PANELS): node is Node {
   const ok = (n: unknown): boolean => {
     if (!n || typeof n !== "object") return false
     const x = n as Record<string, unknown>
-    if (x.type === "panel") return PANELS.includes(x.id as PanelId)
+    if (x.type === "panel") return typeof x.id === "string" && x.id.length > 0
     if (x.type !== "split" || (x.dir !== "row" && x.dir !== "column") || !Array.isArray(x.children) || x.children.length < 2) return false
     return x.children.every((c) => c && typeof c === "object" && Number.isFinite((c as Child).size) && (c as Child).size > 0 && ok((c as Child).node))
   }
   if (!ok(node)) return false
   const ids = panelsIn(node as Node)
-  return ids.length === expected.length && expected.every((p) => ids.includes(p))
+  if (new Set(ids).size !== ids.length) return false
+  return expected.every((p) => ids.includes(p)) && ids.every((id) => !isBuiltin(id) || expected.includes(id))
 }
+
+/** A host view as the layout needs it: its id and the width it takes docked into a row. */
+export interface ViewSlot {
+  id: string
+  width: number
+}
+
+/**
+ * The layout with exactly the views there are now: ids that are neither `expected` nor a host's
+ * view go (a host that dropped one), and each host view it lacks goes in as a column at the
+ * window's right edge, `width` px wide. The same object when nothing changes.
+ */
+export function fitViews(node: Node, expected: BuiltinId[], hosts: ViewSlot[]): Node {
+  const keep = new Set<string>([...expected, ...hosts.map((h) => h.id)])
+  let out: Node | null = node
+  for (const id of panelsIn(node)) if (!keep.has(id)) out = out && removePanel(out, id)
+  if (!out) return node
+  const have = new Set(panelsIn(out))
+  const missing = hosts.filter((h) => !have.has(h.id))
+  if (!missing.length) return out
+  return normalize(split("row", [{ node: out, size: 1 }, ...missing.map((h) => ({ node: panel(h.id), size: h.width, fixed: true }))]))
+}
+
+/** The host's views as `fitViews` takes them. */
+export const hostSlots = (): ViewSlot[] => (extensions().views ?? []).map((v) => ({ id: v.id, width: v.width }))
+
+/** The default layouts with the host's views in them (at the right edge). */
+export const defaultLayout = () => fitViews(DEFAULT_LAYOUT, PANELS, hostSlots())
+export const defaultFocusLayout = () => fitViews(DEFAULT_FOCUS_LAYOUT, FOCUS_PANELS, hostSlots())
 
 /** Collapse one-child splits and lift same-direction nested splits into their parent. */
 export function normalize(node: Node): Node {
@@ -107,8 +154,12 @@ export function removePanel(node: Node, id: PanelId): Node | null {
   return normalize({ type: "split", dir: node.dir, children })
 }
 
+/** A narrow column of its own: the projects view, or a host's view. */
+const fixedWidth = (id: PanelId): number | undefined => (id === "projects" ? PROJECTS_WIDTH : hostView(id)?.width)
+
 function sizeFor(id: PanelId, dir: Dir, next: Child): Omit<Child, "node"> {
-  if (id === "projects" && dir === "row") return { size: PROJECTS_WIDTH, fixed: true }
+  const width = fixedWidth(id)
+  if (width !== undefined && dir === "row") return { size: width, fixed: true }
   return next.fixed ? { size: 1 } : { size: next.size / 2 }
 }
 
@@ -139,7 +190,8 @@ export function movePanel(root: Node, id: PanelId, target: PanelId, side: Side):
         } else {
           // Split the target's slot across the other axis; the slot keeps its size.
           const inner: Child[] = [{ node: c.node, size: 1 }, { node: panel(id), size: 1 }]
-          if (id === "projects" && dir === "row") inner[1] = { node: panel(id), size: PROJECTS_WIDTH, fixed: true }
+          const width = fixedWidth(id)
+          if (width !== undefined && dir === "row") inner[1] = { node: panel(id), size: width, fixed: true }
           children.push({ ...c, node: split(dir, before ? inner.reverse() : inner) })
         }
       } else {
