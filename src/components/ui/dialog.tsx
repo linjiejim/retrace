@@ -110,8 +110,10 @@ export function DialogContent({
         data-fixed={(fixed && size in fixedHeights) || undefined}
         className={cn(
           "fixed z-(--z-overlay) flex max-h-[85dvh] flex-col bg-popover shadow-overlay outline-none",
-          // desktop: centered card
-          "sm:left-1/2 sm:top-1/2 sm:w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl",
+          // desktop: centered card. Centred by layout (inset 0, margin auto, as tall as its content up to
+          // the cap), not 50% + translate(-50%): that put the box at fractional offsets (a 931-high
+          // window: y 130.25) and WebKit, the Tauri window's engine, drew all its text blurred.
+          "sm:inset-0 sm:m-auto sm:h-fit sm:w-[calc(100vw-2rem)] sm:rounded-xl",
           "sm:data-[state=open]:animate-pop-in sm:data-[state=closed]:animate-pop-out",
           // phone: bottom sheet
           "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[92dvh] max-sm:rounded-t-2xl",
