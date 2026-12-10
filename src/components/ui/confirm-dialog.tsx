@@ -63,7 +63,8 @@ export function ConfirmDialog({
         <AlertPrimitive.Content
           onCloseAutoFocus={focus.restore}
           className={cn(
-            "fixed left-1/2 top-1/2 z-(--z-overlay) w-[calc(100vw-2rem)] max-w-[400px] -translate-x-1/2 -translate-y-1/2",
+            // Centred by layout, not translate(-50%): a box at a fractional offset blurs its text in WebKit (see Dialog).
+            "fixed inset-0 z-(--z-overlay) m-auto h-fit w-[calc(100vw-2rem)] max-w-[400px]",
             "rounded-xl bg-popover p-5 shadow-overlay",
             "data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           )}
