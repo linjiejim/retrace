@@ -123,7 +123,7 @@ export function FilterSelect({
             {current ? <span>：{current.label}</span> : <ChevronDown className="size-3.5" />}
           </button>
         </PopoverTrigger>
-        <PopoverContent className="max-h-80 w-56 overflow-y-auto p-1">
+        <PopoverContent aria-label={label} className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-56 p-1">
           <ul role="listbox" aria-label={label}>
             {options.map((o) => (
               <li key={o.value}>

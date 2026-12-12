@@ -83,18 +83,20 @@ export function IconButton({
   size = "icon",
   tooltip = true,
   tooltipSide,
+  tooltipBoundary,
   ...props
 }: Omit<ButtonProps, "children" | "size"> & {
   label: string
   size?: "icon" | "icon-sm"
   tooltip?: boolean | React.ReactNode
+  tooltipBoundary?: React.ComponentProps<typeof Tooltip>["collisionBoundary"]
   tooltipSide?: "top" | "right" | "bottom" | "left"
   children: React.ReactNode
 }) {
   const button = <Button aria-label={label} variant={variant} size={size} {...props} />
   if (tooltip === false) return button
   return (
-    <Tooltip content={tooltip === true ? label : tooltip} side={tooltipSide}>
+    <Tooltip content={tooltip === true ? label : tooltip} side={tooltipSide} collisionBoundary={tooltipBoundary}>
       {button}
     </Tooltip>
   )

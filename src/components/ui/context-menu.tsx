@@ -5,7 +5,7 @@ import { ContextMenu as MenuPrimitive } from "radix-ui"
 import { Check, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { usePortalContainer } from "./layer"
-import { DropdownMenuShortcut, menuClass, type MenuParts } from "@/components/ui/dropdown-menu"
+import { createMenuSub, DropdownMenuShortcut, menuClass, useSubEscape, useSubTrigger, type MenuParts } from "@/components/ui/dropdown-menu"
 
 /*
  * Right-click menus, for desktop tools and dense lists. Same look and rules
@@ -17,7 +17,7 @@ export const ContextMenu = MenuPrimitive.Root
 export const ContextMenuTrigger = MenuPrimitive.Trigger
 export const ContextMenuGroup = MenuPrimitive.Group
 export const ContextMenuRadioGroup = MenuPrimitive.RadioGroup
-export const ContextMenuSub = MenuPrimitive.Sub
+export const ContextMenuSub = createMenuSub(MenuPrimitive.Sub)
 export const ContextMenuShortcut = DropdownMenuShortcut
 
 export function ContextMenuContent({ className, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
@@ -55,23 +55,24 @@ export function ContextMenuSeparator({ className, ...props }: React.ComponentPro
   return <MenuPrimitive.Separator className={cn(menuClass.separator, className)} {...props} />
 }
 
-export function ContextMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof MenuPrimitive.SubTrigger>) {
+export function ContextMenuSubTrigger({ className, children, ref, ...props }: React.ComponentProps<typeof MenuPrimitive.SubTrigger>) {
   return (
-    <MenuPrimitive.SubTrigger className={cn(menuClass.item, menuClass.subTrigger, className)} {...props}>
+    <MenuPrimitive.SubTrigger ref={useSubTrigger(ref)} className={cn(menuClass.item, menuClass.subTrigger, className)} {...props}>
       {children}
       <ChevronRight className="ml-auto" />
     </MenuPrimitive.SubTrigger>
   )
 }
 
-export function ContextMenuSubContent({ className, sideOffset = 4, alignOffset = -4, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
+export function ContextMenuSubContent({ className, sideOffset = 4, alignOffset = -4, onEscapeKeyDown, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
     <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.SubContent
         sideOffset={sideOffset}
         alignOffset={alignOffset}
+        onEscapeKeyDown={useSubEscape(onEscapeKeyDown)}
         collisionPadding={8}
-        className={cn(menuClass.content, className)}
+        className={cn(menuClass.content, menuClass.subContent, className)}
         {...props}
       />
     </MenuPrimitive.Portal>

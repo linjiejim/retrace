@@ -82,13 +82,14 @@ export function SelectContent({ className, children, ...props }: React.Component
         sideOffset={4}
         collisionPadding={8}
         className={cn(
-          "z-(--z-overlay) max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg bg-popover shadow-popover",
+          "z-(--z-overlay) max-h-(--radix-select-content-available-height) overflow-hidden rounded-lg bg-popover shadow-popover",
+          "min-w-[min(var(--radix-select-trigger-width),var(--radix-select-content-available-width))] max-w-(--radix-select-content-available-width) wrap-anywhere",
           "data-[state=open]:animate-drop-in data-[state=closed]:animate-drop-out",
           className,
         )}
         {...props}
       >
-        <SelectPrimitive.Viewport className="max-h-80 p-1">{children}</SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="max-h-80 overscroll-contain p-1">{children}</SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
