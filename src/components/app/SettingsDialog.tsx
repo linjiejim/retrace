@@ -36,8 +36,85 @@ const withCurrent = (list: string[], current: string | undefined) =>
 
 /** `onWhatsNew`: every version's notes, in their own dialog (Settings closes first: no dialog on a dialog). */
 export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boolean; onOpenChange: (o: boolean) => void; onWhatsNew: () => void }) {
-  const qc = useQueryClient()
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        size="lg"
+        // Settings apply as they change, so there's no form to start at: focus the first control
+        // (Language), not the first picker halfway down, where the kit would put a form's focus.
+        onOpenAutoFocus={(e) => {
+          const first = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button, input, [tabindex]")].find(
+            (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled,
+          )
+          if (!first) return
+          e.preventDefault()
+          first.focus()
+        }}
+      >
+        <DialogHeader title={t("Settings")} />
+        <DialogBody className="pb-5">
+          <RetraceSettings dialog />
+          <SettingsSection variant="grouped" icon={<LayoutPanelLeft />} title={t("Layout")}>
+            <SettingRow
+              label={t("Restore default layout")}
+              description={t("Projects and changes on the left, the graph and diff on the right; the diff stays closed until you click a commit.")}
+              control={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    run("resetLayout")
+                    notify.success(t("Default layout restored"))
+                  }}
+                >
+                  {t("Restore")}
+                </Button>
+              }
+            />
+          </SettingsSection>
+          {inTauri && updaterEnabled() && (
+            <UpdatesSection
+              onWhatsNew={() => {
+                onOpenChange(false)
+                onWhatsNew()
+              }}
+            />
+          )}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The theme (system, light, dark): in Appearance here, wherever a host's settings page keeps it (src/ext.ts). */
+export function ThemeSetting() {
   const { preference, setAppearance } = useAppearance()
+  return (
+    <SettingRow
+      label={t("Theme")}
+      control={
+        <Segmented<Appearance>
+          size="sm"
+          value={preference}
+          onValueChange={setAppearance}
+          options={[
+            { value: "system", label: t("System") },
+            { value: "light", label: t("Light") },
+            { value: "dark", label: t("Dark") },
+          ]}
+        />
+      }
+    />
+  )
+}
+
+/**
+ * Retrace's settings, as grouped sections: appearance, repositories, open with. In the dialog
+ * (`dialog`) with the theme and the file icons; on a host's page (src/ext.ts `shell`) without them
+ * (the host keeps its own theme row, and its file icons stay as they are). The Language row only
+ * while the host hasn't fixed the language.
+ */
+export function RetraceSettings({ dialog = false }: { dialog?: boolean }) {
+  const qc = useQueryClient()
   const server = usePrefs()
   const diffStyle = useStore(uiPrefs, (s) => s.diffStyle)
   const wrap = useStore(uiPrefs, (s) => s.wrap)
@@ -57,158 +134,100 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        size="lg"
-        // Settings apply as they change, so there's no form to start at: focus the first control
-        // (Language), not the first picker halfway down, where the kit would put a form's focus.
-        onOpenAutoFocus={(e) => {
-          const first = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button, input, [tabindex]")].find(
-            (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled,
-          )
-          if (!first) return
-          e.preventDefault()
-          first.focus()
-        }}
-      >
-        <DialogHeader title={t("Settings")} />
-        <DialogBody className="pb-5">
-          <SettingsSection variant="grouped" icon={<Palette />} title={t("Appearance")}>
-            <SettingRow
-              label={t("Language")}
-              control={
-                <Segmented<LangPref>
-                  size="sm"
-                  value={language}
-                  onValueChange={(v) => uiPrefs.set({ language: v })}
-                  options={[
-                    { value: "system", label: t("System") },
-                    { value: "zh", label: "中文" }, // i18n-allow: each language is named in itself
-                    { value: "en", label: "English" },
-                  ]}
-                />
-              }
+    <>
+      <SettingsSection variant="grouped" icon={<Palette />} title={dialog ? t("Appearance") : t("Diff")}>
+        {!extensions().language && (
+          <SettingRow
+            label={t("Language")}
+            control={
+              <Segmented<LangPref>
+                size="sm"
+                value={language}
+                onValueChange={(v) => uiPrefs.set({ language: v })}
+                options={[
+                  { value: "system", label: t("System") },
+                  { value: "zh", label: "中文" }, // i18n-allow: each language is named in itself
+                  { value: "en", label: "English" },
+                ]}
+              />
+            }
+          />
+        )}
+        {dialog && <ThemeSetting />}
+        <SettingRow
+          label={t("Diff layout")}
+          control={
+            <Segmented
+              size="sm"
+              value={diffStyle}
+              onValueChange={(v) => uiPrefs.set({ diffStyle: v })}
+              options={[
+                { value: "split", label: t("Side by side") },
+                { value: "unified", label: t("Unified") },
+              ]}
             />
-            <SettingRow
-              label={t("Theme")}
-              control={
-                <Segmented<Appearance>
-                  size="sm"
-                  value={preference}
-                  onValueChange={setAppearance}
-                  options={[
-                    { value: "system", label: t("System") },
-                    { value: "light", label: t("Light") },
-                    { value: "dark", label: t("Dark") },
-                  ]}
-                />
-              }
+          }
+        />
+        {dialog && (
+          <SettingRow
+            label={t("File icons")}
+            description={<IconSample theme={fileIcons} />}
+            control={
+              <Segmented<FileIconTheme>
+                size="sm"
+                value={fileIcons}
+                onValueChange={(v) => uiPrefs.set({ fileIcons: v })}
+                options={[
+                  { value: "minimal", label: t("Minimal") },
+                  { value: "outline", label: t("Outline") },
+                  { value: "color", label: t("Color") },
+                  { value: "letters", label: t("Letters") },
+                ]}
+              />
+            }
+          />
+        )}
+        <SettingRow label={t("Wrap diff lines")} control={<Switch checked={wrap} onCheckedChange={(v) => uiPrefs.set({ wrap: v })} />} />
+      </SettingsSection>
+      <SettingsSection variant="grouped" icon={<FolderGit2 />} title={t("Repositories")}>
+        <SettingRow
+          label={t("Fetch from remotes automatically")}
+          description={t("Download only, never merge: keeps ahead / behind and “Merged” accurate.")}
+          control={
+            <Select
+              className="w-36"
+              options={fetchOptions()}
+              value={String(server.data?.fetchMinutes ?? 10)}
+              onValueChange={(v) => save({ fetchMinutes: Number(v) })}
+              disabled={!server.data}
             />
-            <SettingRow
-              label={t("Diff layout")}
-              control={
-                <Segmented
-                  size="sm"
-                  value={diffStyle}
-                  onValueChange={(v) => uiPrefs.set({ diffStyle: v })}
-                  options={[
-                    { value: "split", label: t("Side by side") },
-                    { value: "unified", label: t("Unified") },
-                  ]}
-                />
-              }
+          }
+        />
+      </SettingsSection>
+      <SettingsSection variant="grouped" icon={<AppWindow />} title={t("Open with")}>
+        <SettingRow
+          label={t("Editor")}
+          control={<Select className="w-48" options={withCurrent(EDITORS, server.data?.editor)} value={server.data?.editor} onValueChange={(v) => save({ editor: v })} disabled={!server.data} />}
+        />
+        <SettingRow
+          label={t("Terminal")}
+          control={<Select className="w-48" options={withCurrent(TERMINALS, server.data?.terminal)} value={server.data?.terminal} onValueChange={(v) => save({ terminal: v })} disabled={!server.data} />}
+        />
+        <SettingRow
+          label={t("Browser")}
+          description={t("For pull requests on GitHub and web links in documents.")}
+          control={
+            <Select
+              className="w-48"
+              options={[{ value: SYSTEM_BROWSER, label: t("System default browser") }, ...withCurrent(BROWSERS, server.data?.browser || undefined)]}
+              value={server.data ? server.data.browser || SYSTEM_BROWSER : undefined}
+              onValueChange={(v) => save({ browser: v === SYSTEM_BROWSER ? "" : v })}
+              disabled={!server.data}
             />
-            <SettingRow
-              label={t("File icons")}
-              description={<IconSample theme={fileIcons} />}
-              control={
-                <Segmented<FileIconTheme>
-                  size="sm"
-                  value={fileIcons}
-                  onValueChange={(v) => uiPrefs.set({ fileIcons: v })}
-                  options={[
-                    { value: "minimal", label: t("Minimal") },
-                    { value: "outline", label: t("Outline") },
-                    { value: "color", label: t("Color") },
-                    { value: "letters", label: t("Letters") },
-                  ]}
-                />
-              }
-            />
-            <SettingRow label={t("Wrap diff lines")} control={<Switch checked={wrap} onCheckedChange={(v) => uiPrefs.set({ wrap: v })} />} />
-          </SettingsSection>
-          <SettingsSection variant="grouped" icon={<LayoutPanelLeft />} title={t("Layout")}>
-            <SettingRow
-              label={t("Restore default layout")}
-              description={t("Projects and changes on the left, the graph and diff on the right; the diff stays closed until you click a commit.")}
-              control={
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    run("resetLayout")
-                    notify.success(t("Default layout restored"))
-                  }}
-                >
-                  {t("Restore")}
-                </Button>
-              }
-            />
-          </SettingsSection>
-          <SettingsSection variant="grouped" icon={<FolderGit2 />} title={t("Repositories")}>
-            <SettingRow
-              label={t("Fetch from remotes automatically")}
-              description={t("Download only, never merge: keeps ahead / behind and “Merged” accurate.")}
-              control={
-                <Select
-                  className="w-36"
-                  options={fetchOptions()}
-                  value={String(server.data?.fetchMinutes ?? 10)}
-                  onValueChange={(v) => save({ fetchMinutes: Number(v) })}
-                  disabled={!server.data}
-                />
-              }
-            />
-          </SettingsSection>
-          <SettingsSection variant="grouped" icon={<AppWindow />} title={t("Open with")}>
-            <SettingRow
-              label={t("Editor")}
-              control={<Select className="w-48" options={withCurrent(EDITORS, server.data?.editor)} value={server.data?.editor} onValueChange={(v) => save({ editor: v })} disabled={!server.data} />}
-            />
-            <SettingRow
-              label={t("Terminal")}
-              control={<Select className="w-48" options={withCurrent(TERMINALS, server.data?.terminal)} value={server.data?.terminal} onValueChange={(v) => save({ terminal: v })} disabled={!server.data} />}
-            />
-            <SettingRow
-              label={t("Browser")}
-              description={t("For pull requests on GitHub and web links in documents.")}
-              control={
-                <Select
-                  className="w-48"
-                  options={[{ value: SYSTEM_BROWSER, label: t("System default browser") }, ...withCurrent(BROWSERS, server.data?.browser || undefined)]}
-                  value={server.data ? server.data.browser || SYSTEM_BROWSER : undefined}
-                  onValueChange={(v) => save({ browser: v === SYSTEM_BROWSER ? "" : v })}
-                  disabled={!server.data}
-                />
-              }
-            />
-          </SettingsSection>
-          {/* A host app's own groups (src/ext.ts). */}
-          {extensions().settings?.map(({ id, title, icon, Body }) => (
-            <SettingsSection key={id} variant="grouped" icon={icon} title={title}>
-              <Body />
-            </SettingsSection>
-          ))}
-          {inTauri && updaterEnabled() && (
-            <UpdatesSection
-              onWhatsNew={() => {
-                onOpenChange(false)
-                onWhatsNew()
-              }}
-            />
-          )}
-        </DialogBody>
-      </DialogContent>
-    </Dialog>
+          }
+        />
+      </SettingsSection>
+    </>
   )
 }
 

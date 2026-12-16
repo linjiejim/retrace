@@ -9,7 +9,7 @@ import { queryClient } from "./query"
 import { isGhSection, prefs, selectionKey, ui, type Section, type Selection } from "./store"
 import { labelChanges, readBoard, type Board } from "./board"
 import type { ExtCommand, ExtProjectRef, ExtSection } from "@/ext"
-import { extSection } from "./extensions"
+import { activateWorkspace, extSection, shell } from "./extensions"
 import { repoOf } from "./github"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
@@ -380,7 +380,8 @@ async function refresh() {
 }
 
 export const commands = {
-  settings: () => ui.set({ settingsOpen: true }),
+  // A host's shell keeps the settings on its own page.
+  settings: () => (shell() ? shell()!.openSettings() : ui.set({ settingsOpen: true })),
   checkForUpdates: () => void checkForUpdates(true),
   addProject: () => void addProject(),
   refresh: () => void refresh(),
@@ -429,9 +430,17 @@ function first(key: string): boolean {
   return true
 }
 
-/** Run a command. The page and the native menu can both see one shortcut; the second call is dropped. */
+/** Commands that don't need Retrace's part of a host's window in front. */
+const ANYWHERE: ReadonlySet<CommandId> = new Set(["settings", "checkForUpdates"])
+
+/**
+ * Run a command. The page and the native menu can both see one shortcut; the second call is dropped.
+ * In a host's shell showing something else, the menu bar's commands bring Retrace's part forward first.
+ */
 export function run(id: CommandId) {
-  if (first(id)) commands[id]()
+  if (!first(id)) return
+  if (!ANYWHERE.has(id)) activateWorkspace()
+  commands[id]()
 }
 
 /** Run a host app's command (src/ext.ts), the second call dropped the same way. */

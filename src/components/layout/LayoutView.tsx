@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { Tooltip } from "@/components/ui/tooltip"
 import { Logo } from "@/components/app/Logo"
-import { extensions } from "@/lib/extensions"
+import { shell } from "@/lib/extensions"
 
 interface PanelInfo extends Edges {
   id: PanelId
@@ -66,17 +66,19 @@ function startDrag(id: PanelId, e: React.PointerEvent) {
 /**
  * The bar on top of every view: title-bar height and traffic-light inset when it touches those
  * edges. It is a size container (`@container/header`), so views hide secondary controls when narrow.
- * The view in the window's top-left corner also carries the logo (or a host app's brand, src/ext.ts).
+ * The view in the window's top-left corner also carries the logo (not in a host's shell, src/ext.ts).
  */
 export function PanelHeader({ children, className }: { children?: ReactNode; className?: string }) {
   const { id, top, left, editable } = usePanel()
+  // In a host's shell its sidebar has the window's corner (the traffic lights and the logo).
+  const corner = top && left && !shell()
   return (
     <div
       data-tauri-drag-region={top || undefined}
       className={cn(
         "group/header @container/header flex min-w-0 shrink-0 items-center gap-1 overflow-hidden border-b pr-2",
         top ? "h-[38px]" : "h-[34px]",
-        top && left ? "pl-[74px]" : "pl-0.5",
+        corner ? "pl-[74px]" : "pl-0.5",
         className,
       )}
     >
@@ -89,15 +91,14 @@ export function PanelHeader({ children, className }: { children?: ReactNode; cla
           <GripVertical className="size-3.5" />
         </button>
       </Tooltip>}
-      {top && left && <Brand />}
+      {corner && <Brand />}
       {children}
     </div>
   )
 }
 
 function Brand() {
-  const brand = extensions().brand
-  return brand ? <div className="mr-1.5 flex shrink-0 items-center">{brand()}</div> : <Logo className="mr-1.5" />
+  return <Logo className="mr-1.5" />
 }
 
 const OVERLAY: Record<Side, string> = {
@@ -156,7 +157,7 @@ function visible(node: Node, hidden: Set<PanelId>): boolean {
 }
 
 /** Which saved layout a view tree is: the main one, or focus mode's. */
-type LayoutKey = "layout" | "focusLayout"
+type LayoutKey = "layout" | "focusLayout" | "shellLayout"
 
 function Divider(props: { dir: "row" | "column"; path: number[]; a: number; b: number; mins: [number, number]; layout: Node; layoutKey: LayoutKey }) {
   const { dir, path, a, b, mins, layout, layoutKey } = props

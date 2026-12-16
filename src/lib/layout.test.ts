@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, MIN_SIZE, PANELS, edgesOf, fitViews, isValid, minSize, movePanel, panelsIn, removePanel, resize, type Node } from "./layout"
+import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, DEFAULT_SHELL_LAYOUT, FOCUS_PANELS, MIN_SIZE, PANELS, SHELL_PANELS, edgesOf, fitViews, isValid, minSize, movePanel, panelsIn, removePanel, resize, type Node } from "./layout"
 
 const ids = (n: Node) => panelsIn(n).sort()
 
@@ -123,5 +123,18 @@ describe("layout", () => {
       const twice: Node = { type: "split", dir: "row", children: [{ node: l, size: 1 }, { node: { type: "panel", id: "jimmy" }, size: 1 }] }
       expect(isValid(twice)).toBe(false)
     })
+  })
+})
+
+describe("the layout in a host's shell", () => {
+  it("is the list over the changes and the diff, without the projects (the shell's sidebar has them)", () => {
+    expect(isValid(DEFAULT_SHELL_LAYOUT, SHELL_PANELS)).toBe(true)
+    expect(ids(DEFAULT_SHELL_LAYOUT)).toEqual(["changes", "diff", "graph"])
+    // The main layout isn't one (it has the projects), nor one without the diff.
+    expect(isValid(DEFAULT_LAYOUT, SHELL_PANELS)).toBe(false)
+    expect(isValid(removePanel(DEFAULT_SHELL_LAYOUT, "diff"), SHELL_PANELS)).toBe(false)
+    // The graph spans the top; the changes sit left of the diff.
+    expect(edgesOf(DEFAULT_SHELL_LAYOUT).get("graph")).toEqual({ top: true, left: true })
+    expect(edgesOf(DEFAULT_SHELL_LAYOUT).get("changes")).toEqual({ top: false, left: true })
   })
 })

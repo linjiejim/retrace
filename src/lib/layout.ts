@@ -58,6 +58,18 @@ export const DEFAULT_FOCUS_LAYOUT: Node = split("row", [
   { node: panel("diff"), size: 3.2 },
 ])
 
+/**
+ * In a host's shell (src/ext.ts `shell`), whose sidebar has the projects: the list over the changes
+ * and the diff side by side. Fixed: resized like the others, never rearranged; saved apart.
+ */
+export const SHELL_PANELS: BuiltinId[] = ["changes", "graph", "diff"]
+/** Width of the changes column next to the diff in a shell. */
+export const SHELL_CHANGES_WIDTH = 280
+export const DEFAULT_SHELL_LAYOUT: Node = split("column", [
+  { node: panel("graph"), size: 0.42 },
+  { node: split("row", [{ node: panel("changes"), size: SHELL_CHANGES_WIDTH, fixed: true }, { node: panel("diff"), size: 1 }]), size: 0.58 },
+])
+
 const NO_HIDDEN: ReadonlySet<PanelId> = new Set()
 
 /** Smallest size of `node` along `axis` ("row" = width, "column" = height); hidden views count as 0. */

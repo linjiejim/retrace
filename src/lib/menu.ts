@@ -3,7 +3,7 @@
 
 import { api, inTauri } from "./api"
 import { run, runExt, runSection, selectProject, type CommandId } from "./commands"
-import { accelerator, appName, extensions, extSections, sectionAccelerator, updaterEnabled } from "./extensions"
+import { accelerator, appName, extensions, extSections, sectionAccelerator, shell, trayProjects, updaterEnabled } from "./extensions"
 import { PINNED, sections } from "./groups"
 import { t } from "./i18n"
 import { queryClient } from "./query"
@@ -81,6 +81,7 @@ export async function installMenu(): Promise<() => void> {
   }
 
   const name = appName()
+  const inShell = !!shell()
   // A host app's commands (src/ext.ts) open the View menu.
   const extra = extensions().commands ?? []
   const hostItems = extra.length
@@ -151,7 +152,8 @@ export async function installMenu(): Promise<() => void> {
           await item("showActions", "Actions"),
           ...sectionItems,
           await sep(),
-          await check("toggleProjects", "Show Projects"),
+          // A host's shell has the projects in its own sidebar.
+          ...(inShell ? [] : [await check("toggleProjects", "Show Projects")]),
           await check("toggleDiff", "Show Diff"),
           await check("toggleFocus", "Focus: Changes and Diff Only (F)"),
           await sep(),
@@ -163,8 +165,8 @@ export async function installMenu(): Promise<() => void> {
           await check("toggleRemotes", "Include Remote Branches"),
           await check("toggleFoldBranches", "Fold Each Branch into One Row"),
           await check("toggleFoldMerges", "Fold Merged Commits"),
-          await sep(),
-          await item("resetLayout", "Restore Default Layout"),
+          // …and a fixed layout.
+          ...(inShell ? [] : [await sep(), await item("resetLayout", "Restore Default Layout")]),
           await sep(),
           await sys("Fullscreen", "Enter Full Screen"),
         ],
@@ -212,7 +214,8 @@ export async function installMenu(): Promise<() => void> {
         const current = ui.get().projectId
         const checks = new Map<string, Awaited<ReturnType<typeof CheckMenuItem.new>>>()
         const items = []
-        for (const section of sections(projects, groups)) {
+        // A host may keep its menu bar icon to Open and Quit (src/ext.ts `disable.trayProjects`).
+        for (const section of trayProjects() ? sections(projects, groups) : []) {
           if (!section.ids.length) continue
           if (items.length) items.push(await sep())
           const label = section.group === PINNED ? t("Pinned") : section.group ? groupName.get(section.group) : null
@@ -237,10 +240,14 @@ export async function installMenu(): Promise<() => void> {
         items.push(
           // Closing the window only hides it (see lib.rs): this brings it back as it was.
           await MenuItem.new({ text: t("Open {name}", { name }), action: () => void showWindow() }),
-          await MenuItem.new({
-            text: t("Add Project…"),
-            action: () => showWindow().then(() => run("addProject")),
-          }),
+          ...(trayProjects()
+            ? [
+                await MenuItem.new({
+                  text: t("Add Project…"),
+                  action: () => showWindow().then(() => run("addProject")),
+                }),
+              ]
+            : []),
           await sys("Quit", t("Quit {name}", { name })),
         )
         const trayMenu = await Menu.new({ items })

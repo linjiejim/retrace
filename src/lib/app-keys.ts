@@ -3,7 +3,7 @@
 // (src/ext.ts). Kept out of App so the routing can be tested without a page.
 
 import { closeDiff, currentSection, openPullRequest, picked, run, runExt, runSection } from "./commands"
-import { extSection, pageKeys } from "./extensions"
+import { eventKey, extSection, pageKeys, workspaceActive } from "./extensions"
 import { keyNav } from "./keys"
 import { ui } from "./store"
 
@@ -14,12 +14,14 @@ export function keyHandler(): (e: KeyboardEvent) => void {
     const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
     const s = ui.get()
     const mod = e.metaKey || e.ctrlKey
-    const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
+    const command = mod && !e.shiftKey ? MOD.get(eventKey(e)) : undefined
     // A host app's command works from a text field too, as its menu bar shortcut does in the app.
     if (command && "ext" in command) {
       e.preventDefault()
       return runExt(command.ext)
     }
+    // A host's window showing something else (src/ext.ts `shell`): the rest of the keys are its own.
+    if (!workspaceActive()) return
     if (e.key === "Escape") {
       if (typing) return (e.target as HTMLElement).blur()
       if (document.querySelector("[role=dialog], [data-radix-popper-content-wrapper]")) return

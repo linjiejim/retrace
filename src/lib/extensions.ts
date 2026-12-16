@@ -16,6 +16,20 @@ export const appName = () => current.appName ?? "Retrace"
 
 export const updaterEnabled = () => !current.disable?.updater
 
+/** The menu bar icon lists the projects (off: just Open and Quit). */
+export const trayProjects = () => !current.disable?.trayProjects
+
+/** The host's window around Retrace (src/ext.ts `shell`), if it draws one. */
+export const shell = () => current.shell
+
+/** Whether Retrace's part of the window shows now: always without a shell. Retrace's keys act only then. */
+export const workspaceActive = () => current.shell?.active() ?? true
+
+/** Brings Retrace's part forward (a shell's): before a menu bar command or a host's jump. */
+export const activateWorkspace = () => {
+  if (current.shell && !current.shell.active()) current.shell.activate()
+}
+
 const NO_SECTIONS: ExtSection[] = []
 const NO_VIEWS: ExtView[] = []
 
@@ -55,10 +69,23 @@ export function accelerator(id: CommandId, ext: RetraceExtensions = current): st
   return ACCELERATORS[id]
 }
 
-/** The page's key for a ⌘ + one key shortcut ("CmdOrCtrl+J" → "j"); none for other shortcuts. */
+/**
+ * The page's key for a ⌘ + one key shortcut ("CmdOrCtrl+J" → "j"), or ⌘ + ⌥ + one key
+ * ("CmdOrCtrl+Alt+1" → "alt+1"); none for other shortcuts.
+ */
 export function pageKey(accel: string | undefined): string | undefined {
-  const m = accel && /^(?:CmdOrCtrl|CommandOrControl|Cmd|Command)\+(.)$/i.exec(accel)
-  return m ? m[1].toLowerCase() : undefined
+  const m = accel && /^(?:CmdOrCtrl|CommandOrControl|Cmd|Command)\+(?:(Alt|Option)\+)?(.)$/i.exec(accel)
+  return m ? (m[1] ? "alt+" : "") + m[2].toLowerCase() : undefined
+}
+
+/**
+ * A key event as `pageKey` names it. With ⌥ held, a Mac types another character ("¡" for 1), so
+ * the key comes from its physical position instead.
+ */
+export function eventKey(e: Pick<KeyboardEvent, "key" | "code" | "altKey">): string {
+  if (!e.altKey) return e.key.toLowerCase()
+  const m = /^(?:Digit|Key)(.)$/.exec(e.code)
+  return "alt+" + (m ? m[1].toLowerCase() : e.key.toLowerCase())
 }
 
 /** `section`: show a host section (like ⌘1–4, not from a text field). */

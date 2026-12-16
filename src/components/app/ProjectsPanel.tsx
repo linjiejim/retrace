@@ -41,7 +41,12 @@ interface Drag {
   onHeader: string | null
 }
 
-export function ProjectsPanel() {
+/** The projects list without its view header, for a host's sidebar (src/ext.ts `shell`): add sits by the filter. */
+export function ProjectList() {
+  return <ProjectsPanel embedded />
+}
+
+export function ProjectsPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const qc = useQueryClient()
   const projects = useProjects()
   const groupsQuery = useGroups()
@@ -256,10 +261,7 @@ export function ProjectsPanel() {
     window.addEventListener("pointerup", up)
   }
 
-  return (
-    <section className="flex h-full flex-col bg-sunken">
-      <PanelHeader>
-        <span data-tauri-drag-region className="h-full min-w-0 flex-1" />
+  const addMenu = (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton label={t("Add project or group")} tooltip={false} size="icon-sm" type="button">
@@ -278,11 +280,20 @@ export function ProjectsPanel() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconButton label={t("Hide projects")} tooltip={`${t("Hide projects")}  ⌘\\`} size="icon-sm" onClick={() => prefs.set({ projectsCollapsed: true })}>
-          <PanelLeftClose />
-        </IconButton>
-      </PanelHeader>
-      <div className="flex shrink-0 items-center px-2 py-1.5">
+  )
+
+  return (
+    <section className={cn("flex h-full flex-col", !embedded && "bg-sunken")}>
+      {!embedded && (
+        <PanelHeader>
+          <span data-tauri-drag-region className="h-full min-w-0 flex-1" />
+          {addMenu}
+          <IconButton label={t("Hide projects")} tooltip={`${t("Hide projects")}  ⌘\\`} size="icon-sm" onClick={() => prefs.set({ projectsCollapsed: true })}>
+            <PanelLeftClose />
+          </IconButton>
+        </PanelHeader>
+      )}
+      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
         <label className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
           <Search className="size-3.5" />
           <input
@@ -297,6 +308,7 @@ export function ProjectsPanel() {
             </button>
           )}
         </label>
+        {embedded && addMenu}
       </div>
 
       <ul ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">

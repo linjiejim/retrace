@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ExtSection } from "@/ext"
 import type { Overview } from "./types"
 
@@ -29,8 +29,8 @@ const page = new El()
 const button = new El(["button"])
 const field = new El(["input"])
 
-function press(handle: (e: KeyboardEvent) => void, key: string, target: El = page, mods: { metaKey?: boolean } = {}) {
-  const e = { key, target, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, prevented: false, preventDefault: () => (e.prevented = true), ...mods }
+function press(handle: (e: KeyboardEvent) => void, key: string, target: El = page, mods: { metaKey?: boolean; altKey?: boolean; code?: string } = {}) {
+  const e = { key, code: "", target, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, prevented: false, preventDefault: () => (e.prevented = true), ...mods }
   handle(e as unknown as KeyboardEvent)
   return e
 }
@@ -150,5 +150,61 @@ describe("keys in a host app's section", () => {
     const e = press(keyHandler(), "5", page, { metaKey: true })
     expect(e.prevented).toBe(false)
     expect(ui.get().section).toBe("commits")
+  })
+})
+
+describe("keys in a host's shell (src/ext.ts `shell`)", () => {
+  let active = true
+  const shell = { Frame: () => null, active: () => active, activate: vi.fn(() => (active = true)), openSettings: vi.fn() }
+  const tab = vi.fn()
+
+  beforeAll(() => {
+    // The first group put its stubs away; a GitHub section also stores its filters.
+    vi.stubGlobal("HTMLElement", El)
+    vi.stubGlobal("document", { querySelector: () => (dialog ? {} : null) })
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+  })
+  let clock = 1e9
+  beforeEach(() => {
+    // Each test a second later: a command run again within 150 ms counts as the menu's echo.
+    clock += 1000
+    vi.spyOn(performance, "now").mockReturnValue(clock)
+    ui.set({ ...initial, projectId: "/repo", section: "commits" })
+    active = true
+    dialog = false
+    setExtensions({ shell, commands: [{ id: "tab", label: "Jimmy", accelerator: "CmdOrCtrl+1", run: tab }], keys: { showCommits: "CmdOrCtrl+Alt+1", showIssues: "CmdOrCtrl+Alt+2" } })
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.restoreAllMocks()
+  })
+  afterAll(() => {
+    setExtensions({})
+    vi.unstubAllGlobals()
+  })
+
+  it("leaves every key but the host's commands alone while the shell shows something else", () => {
+    active = false
+    const keys = keyHandler()
+    ui.set({ focusMode: false, diffOpen: true })
+    expect(press(keys, "Escape").prevented).toBe(false)
+    expect(ui.get().diffOpen).toBe(true)
+    press(keys, "f")
+    expect(ui.get().focusMode).toBe(false)
+    press(keys, "2", page, { metaKey: true, altKey: true, key: "™", code: "Digit2" } as never)
+    expect(ui.get().section).toBe("commits")
+    press(keys, "1", page, { metaKey: true })
+    expect(tab).toHaveBeenCalledOnce()
+  })
+
+  it("reads ⌥⌘ and a digit by its key's place, whatever character ⌥ makes of it", () => {
+    const keys = keyHandler()
+    const e = press(keys, "™", page, { metaKey: true, altKey: true, code: "Digit2" })
+    expect(e.prevented).toBe(true)
+    expect(ui.get().section).toBe("issues")
+    // ⌘1 is the host's now, not Commits.
+    press(keys, "1", page, { metaKey: true })
+    expect(tab).toHaveBeenCalledOnce()
+    expect(ui.get().section).toBe("issues")
   })
 })

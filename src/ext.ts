@@ -26,8 +26,6 @@ export interface ExtCommand {
 export interface RetraceExtensions {
   /** The app's name: menu bar, About, Hide / Quit / Open, the settings' version row. */
   appName?: string
-  /** Shown in the window's top-left corner instead of Retrace's logo. */
-  brand?: () => ReactNode
   /**
    * Rendered next to the app, inside its providers (React Query, tooltips, icons) and remounted with
    * it when the language changes. For floating things such as a panel.
@@ -37,10 +35,19 @@ export interface RetraceExtensions {
   commands?: ExtCommand[]
   /** A built-in command's shortcut, in menu syntax ("CmdOrCtrl+D"); null takes it away. Menu and page both follow it. */
   keys?: Partial<Record<CommandId, string | null>>
-  /** Built-in features to turn off. `updater`: no update checks, no Check for Updates…, no Updates section, no "updated" note. */
-  disable?: { updater?: boolean }
-  /** Extra groups in the settings dialog, before Updates: the host renders the rows (`SettingRow` from `@/components/ui/settings`). */
-  settings?: ExtSettings[]
+  /**
+   * Built-in features to turn off. `updater`: no update checks, no Check for Updates…, no Updates
+   * section, no "updated" note. `trayProjects`: the menu bar icon lists no projects (just Open and Quit).
+   */
+  disable?: { updater?: boolean; trayProjects?: boolean }
+  /** The UI language, fixed: no Language setting. Without it Retrace follows the setting (the system's by default). */
+  language?: "zh" | "en"
+  /**
+   * The host draws the window and puts Retrace's part (the graph with its sections, the changes, the
+   * diff) where it wants; Retrace's projects list goes in the host's sidebar (`ProjectList`) and its
+   * settings on the host's page (`RetraceSettings`). See `ExtShell`.
+   */
+  shell?: ExtShell
   /** Sections of the graph area after Commits · Issues · PRs · Actions, on ⌘5 onwards (menu bar's View menu and the page). */
   sections?: ExtSection[]
   /** A mark at the right end of each row in the projects list (hidden while the row is hovered, like its others). */
@@ -60,6 +67,25 @@ export interface RetraceExtensions {
    * for one goes away. Without it nothing is watched and lines in a diff can't be picked.
    */
   onExcerpt?: (excerpt: ExtExcerpt) => void
+}
+
+/**
+ * A host's window around Retrace. With one, Retrace's part has a fixed layout (the list over the
+ * changes and the diff, sizes kept, views not movable), no traffic-light room or logo in its headers,
+ * no Show Projects or Restore Default Layout, and no settings dialog of its own.
+ */
+export interface ExtShell {
+  /**
+   * The window. `workspace` is Retrace's part: keep it mounted and hide it with CSS while something
+   * else shows, so it keeps its state.
+   */
+  Frame: ComponentType<{ workspace: ReactNode }>
+  /** Whether Retrace's part shows now. Retrace's keys (↑ ↓ j k, F, L, Esc, its ⌘ shortcuts) act only then; the host's commands always. */
+  active: () => boolean
+  /** Shows Retrace's part: a Retrace command from the menu bar and the jumps below call it first. */
+  activate: () => void
+  /** Settings… (⌘,) opens the host's settings. */
+  openSettings: () => void
 }
 
 /** What was picked, where it shows (in the window, for something placed beside it), and where it's from. */
@@ -166,16 +192,6 @@ export interface ExtSection {
   changes?: boolean
 }
 
-/** A group in the settings dialog. */
-export interface ExtSettings {
-  id: string
-  /** The group's label, as shown. */
-  title: string
-  /** A lucide icon before the label. */
-  icon?: ReactNode
-  Body: ComponentType
-}
-
 /**
  * What the main window has selected: the project (its GitHub `owner/name` and web address when it
  * has a GitHub remote), the section of the graph area, and what is open there. A commit or a branch
@@ -195,7 +211,17 @@ export { currentContext, subscribeContext } from "@/lib/context"
  * project in the PR section. `showBranch`: a branch's commits (its worktree's tab, or a branch tab;
  * false when the project hasn't the branch, locally or on a remote).
  */
-export { selectProject, showBranch, showItem, showPr, showSection } from "@/lib/commands"
+export { selectProject, showBranch, showItem, showPr, showSection } from "@/lib/jumps"
+
+/** Retrace's projects list for a shell's sidebar: the filter, add (project or group), groups, pins, dragging, each row's menu. */
+export { ProjectList } from "@/components/app/ProjectsPanel"
+
+/**
+ * Retrace's settings for a shell's settings page, as grouped sections: diff and files, repositories,
+ * open with (the Language row too unless `language` is set). `ThemeSetting` is the appearance row on
+ * its own, for wherever the host keeps it.
+ */
+export { RetraceSettings, ThemeSetting } from "@/components/app/SettingsDialog"
 
 /**
  * The bar on top of every view (title-bar height where it touches the window's top edge, room for
