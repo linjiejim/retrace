@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { inTauri, onAppFocused, onRepoChanged, watchProject } from "@/lib/api"
 import { keyHandler } from "@/lib/app-keys"
 import { addPaths, openLink, selectProject } from "@/lib/commands"
-import { extSection, extViews, updaterEnabled } from "@/lib/extensions"
+import { extSection, extViews, shell, updaterEnabled } from "@/lib/extensions"
 import type { PanelId } from "@/lib/layout"
 import { installMenu } from "@/lib/menu"
 import { prefs, ui, useStore } from "@/lib/store"
@@ -33,6 +33,9 @@ export default function App() {
   const collapsed = useStore(prefs, (s) => s.projectsCollapsed)
   const layout = useStore(prefs, (s) => s.layout)
   const focusLayout = useStore(prefs, (s) => s.focusLayout)
+  const shellLayout = useStore(prefs, (s) => s.shellLayout)
+  // A host's shell (src/ext.ts `shell`) has the projects in its sidebar and the settings on its own page.
+  const inShell = !!shell()
   useDefaultSelection()
 
   useEffect(() => {
@@ -121,11 +124,19 @@ export default function App() {
     [collapsed, diffOpen, noChanges, offKey],
   )
   const focusHidden = useMemo(() => [...(noChanges ? ["changes"] : NONE), ...(offKey ? offKey.split("\n") : [])], [noChanges, offKey])
+  // The shell's changes sit next to the diff: with the diff closed both give their space to the list.
+  const shellHidden = useMemo(() => (diffOpen ? (noChanges ? ["changes"] : NONE) : ["diff", "changes"]), [diffOpen, noChanges])
 
   return (
     <div className="h-full overflow-hidden">
-      {focusMode ? <LayoutView layout={focusLayout} layoutKey="focusLayout" hidden={focusHidden} editable={false} render={render} /> : <LayoutView layout={layout} hidden={hidden} render={render} />}
-      <SettingsDialog open={settingsOpen} onOpenChange={(o) => ui.set({ settingsOpen: o })} onWhatsNew={notes.openAll} />
+      {focusMode ? (
+        <LayoutView layout={focusLayout} layoutKey="focusLayout" hidden={focusHidden} editable={false} render={render} />
+      ) : inShell ? (
+        <LayoutView layout={shellLayout} layoutKey="shellLayout" hidden={shellHidden} editable={false} render={render} />
+      ) : (
+        <LayoutView layout={layout} hidden={hidden} render={render} />
+      )}
+      {!inShell && <SettingsDialog open={settingsOpen} onOpenChange={(o) => ui.set({ settingsOpen: o })} onWhatsNew={notes.openAll} />}
       <ReleaseNotesDialog {...notes.dialog} onMore={() => openLink(RELEASES_URL)} />
       {adding && <AddProjectsDialog state={adding} onClose={() => ui.set({ adding: null })} onAddPaths={addPaths} onAdded={selectProject} />}
     </div>

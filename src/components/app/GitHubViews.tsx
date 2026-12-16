@@ -44,7 +44,7 @@ import {
   type SavedView,
 } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
-import { appName } from "@/lib/extensions"
+import { appName, extensions } from "@/lib/extensions"
 import type { ExtProjectRef, ExtSection } from "@/ext"
 import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
@@ -1152,12 +1152,16 @@ function PrLink({ n, title, state, draft, url }: { n: number; title?: string; st
   )
 }
 
-/** "Copy as task", and after it a host app's own buttons for the same thing (none in Retrace itself). */
+/**
+ * "Copy as task". A host app's own buttons for the same thing (src/ext.ts `taskActions`, none in
+ * Retrace itself) come first, and Copy as task steps back to a quieter button after them.
+ */
 function TaskButton({ value, hint, disabled, thing }: { value: string; hint: string; disabled?: boolean; thing: TaskThing }) {
+  const hosted = !!extensions().taskActions?.length
   return (
     <div className="flex items-center gap-3">
-      <CopyButton value={value} label={t("Copy as task")} disabled={disabled} />
       <TaskActions thing={thing} />
+      <CopyButton value={value} label={t("Copy as task")} disabled={disabled} variant={hosted ? "ghost" : undefined} />
       <span className="text-caption text-muted-foreground">{hint}</span>
     </div>
   )

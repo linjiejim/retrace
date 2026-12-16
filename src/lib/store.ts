@@ -1,6 +1,6 @@
 import type { GhSection, SortKey } from "./board"
 import { useSyncExternalStore } from "react"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, fitViews, hostSlots, isValid, PANELS, type Node } from "./layout"
+import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, DEFAULT_SHELL_LAYOUT, FOCUS_PANELS, fitViews, hostSlots, isValid, PANELS, SHELL_PANELS, type Node } from "./layout"
 import type { Candidate } from "./types"
 import type { LangPref } from "./i18n"
 
@@ -112,6 +112,8 @@ export interface Prefs {
   layout: Node
   /** Focus mode's own split (the file list and the diff). */
   focusLayout: Node
+  /** The layout in a host's shell (src/ext.ts `shell`): only its sizes change. */
+  shellLayout: Node
   projectsCollapsed: boolean
   /** Graph: also draw the other local branches, and optionally remote ones. */
   otherBranches: boolean
@@ -169,6 +171,7 @@ const defaults: Prefs = {
   wrap: false,
   layout: DEFAULT_LAYOUT,
   focusLayout: DEFAULT_FOCUS_LAYOUT,
+  shellLayout: DEFAULT_SHELL_LAYOUT,
   projectsCollapsed: false,
   otherBranches: false,
   remoteBranches: false,
@@ -189,6 +192,7 @@ function loadPrefs(): Prefs {
     const saved = { ...defaults, ...stored }
     if (!isValid(saved.layout)) saved.layout = DEFAULT_LAYOUT
     if (!isValid(saved.focusLayout, FOCUS_PANELS)) saved.focusLayout = DEFAULT_FOCUS_LAYOUT
+    if (!isValid(saved.shellLayout, SHELL_PANELS)) saved.shellLayout = DEFAULT_SHELL_LAYOUT
     return saved
   } catch {
     return defaults

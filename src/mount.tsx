@@ -8,20 +8,20 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/toast"
 import { queryClient } from "@/lib/query"
 import { api } from "@/lib/api"
-import { resolveLang, setLang } from "@/lib/i18n"
+import { resolveLang, setLang, type Lang } from "@/lib/i18n"
 import { fitHostViews, prefs, useStore } from "@/lib/store"
 import { setExtensions } from "@/lib/extensions"
 import { watchTextExcerpts } from "@/lib/excerpt"
-import type { RetraceExtensions } from "./ext"
+import type { ExtShell, RetraceExtensions } from "./ext"
 import App from "./App"
 
 // Language updates reach the backend one after another, so an older one can't land last.
 let backendLang: Promise<unknown> = Promise.resolve()
 
 /** Applies the UI language and remounts the app when it changes (strings are read at render). */
-function Localized({ overlay: Overlay }: { overlay?: React.ComponentType }) {
+function Localized({ overlay: Overlay, fixed, shell }: { overlay?: React.ComponentType; fixed?: Lang; shell?: ExtShell }) {
   const pref = useStore(prefs, (s) => s.language)
-  const lang = resolveLang(pref)
+  const lang = fixed ?? resolveLang(pref)
   setLang(lang)
   React.useEffect(() => {
     // Backend errors follow the UI language.
@@ -29,7 +29,7 @@ function Localized({ overlay: Overlay }: { overlay?: React.ComponentType }) {
   }, [lang])
   return (
     <React.Fragment key={lang}>
-      <App />
+      {shell ? <shell.Frame workspace={<App />} /> : <App />}
       {Overlay && <Overlay />}
     </React.Fragment>
   )
@@ -73,7 +73,7 @@ export function mount(extensions: RetraceExtensions = {}) {
       <QueryClientProvider client={queryClient}>
         <LucideProvider strokeWidth={1.75}>
           <TooltipProvider>
-            <Localized overlay={extensions.overlay} />
+            <Localized overlay={extensions.overlay} fixed={extensions.language} shell={extensions.shell} />
             <AppToaster />
           </TooltipProvider>
         </LucideProvider>

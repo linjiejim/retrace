@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { accelerator, ACCELERATORS, pageKey, pageKeys, sectionAccelerator } from "./extensions"
+import { accelerator, ACCELERATORS, eventKey, pageKey, pageKeys, sectionAccelerator } from "./extensions"
 
 const keys = (m: ReturnType<typeof pageKeys>) => Object.fromEntries([...m].map(([k, c]) => [k, "ext" in c ? `ext:${c.ext.id}` : "section" in c ? `section:${c.section}` : c.builtin]))
 
@@ -50,7 +50,10 @@ describe("host extensions", () => {
     expect(keys(pageKeys({ sections: [section("tasks")], commands: [mine] }))["5"]).toBe("ext:mine")
   })
 
-  it("reads only ⌘ + one key as a page key", () => {
+  it("reads ⌘ + one key, or ⌘ + ⌥ + one key, as a page key", () => {
+    expect(pageKey("CmdOrCtrl+Alt+1")).toBe("alt+1")
+    expect(eventKey({ key: "¡", code: "Digit1", altKey: true })).toBe("alt+1")
+    expect(eventKey({ key: "J", code: "KeyJ", altKey: false })).toBe("j")
     expect(pageKey("CmdOrCtrl+,")).toBe(",")
     expect(pageKey("CmdOrCtrl+Shift+F")).toBeUndefined()
     expect(pageKey("Control+`")).toBeUndefined()
