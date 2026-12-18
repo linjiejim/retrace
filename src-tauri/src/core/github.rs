@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-const FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,statusCheckRollup,mergeable,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url,labels,reviewRequests,assignees";
+const FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,statusCheckRollup,mergeable,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url,labels,reviewRequests,assignees,mergeStateStatus,autoMergeRequest";
 /// Merged and closed pull requests: without the checks and mergeability, which make the list slow
 /// (50 with checks took 6 s) and say nothing once a pull request is done.
 const DONE_FIELDS: &str = "number,title,author,state,isDraft,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,headRepositoryOwner,reviewDecision,additions,deletions,changedFiles,createdAt,updatedAt,mergedAt,closedAt,url,labels,reviewRequests,assignees";
@@ -144,7 +144,7 @@ pub fn view(dir: &Path, web_url: Option<&str>, number: u32) -> Result<PullReques
     let Some(slug) = web_url.and_then(repo_slug) else {
         bail!(tr!("这个项目没有 GitHub 远程仓库", "This project has no GitHub remote"));
     };
-    let fields = format!("{FIELDS},body,mergeStateStatus,autoMergeRequest");
+    let fields = format!("{FIELDS},body");
     let text = run(dir, &["pr", "view", &number.to_string(), "-R", &slug, "--json", &fields]).map_err(|f| anyhow::anyhow!(f.to_string()))?;
     let v: Value = serde_json::from_str(&text).map_err(|_| anyhow::anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output")))?;
     parse_pr(&v).ok_or_else(|| anyhow::anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output")))

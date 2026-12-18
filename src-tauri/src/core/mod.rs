@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod api;
 pub mod board;
 pub mod cleanup;

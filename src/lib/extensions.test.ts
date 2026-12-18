@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { accelerator, ACCELERATORS, eventKey, pageKey, pageKeys, sectionAccelerator } from "./extensions"
+import { accelerator, ACCELERATORS, eventKey, keysLabel, pageKey, pageKeys, sectionAccelerator } from "./extensions"
 
 const keys = (m: ReturnType<typeof pageKeys>) => Object.fromEntries([...m].map(([k, c]) => [k, "ext" in c ? `ext:${c.ext.id}` : "section" in c ? `section:${c.section}` : c.builtin]))
 
@@ -12,10 +12,11 @@ describe("host extensions", () => {
       ",": "settings",
       j: "toggleDiff",
       o: "addProject",
-      "1": "showCommits",
-      "2": "showIssues",
-      "3": "showPrs",
-      "4": "showActions",
+      "1": "showHome",
+      "2": "showCommits",
+      "3": "showIssues",
+      "4": "showPrs",
+      "5": "showActions",
     })
     expect(accelerator("toggleDiff", {})).toBe("CmdOrCtrl+J")
     expect(accelerator("openInTerminal", {})).toBe("Control+`")
@@ -37,17 +38,24 @@ describe("host extensions", () => {
     expect(keys(pageKeys({ commands: [{ ...toggle, accelerator: "CmdOrCtrl+Shift+J" }] })).j).toBe("toggleDiff")
   })
 
-  it("puts a host's sections on ⌘5 onwards, after the built-in four; a host command still wins its key", () => {
+  it("puts a host's sections on ⌘6 onwards, after the built-in five; a host command still wins its key", () => {
     const section = (id: string) => ({ id, label: id, icon: () => null, available: () => true, List: () => null, Detail: () => null, keys: () => [] })
     const page = keys(pageKeys({ sections: [section("tasks"), section("notes")] }))
-    expect(page["4"]).toBe("showActions")
-    expect(page["5"]).toBe("section:tasks")
-    expect(page["6"]).toBe("section:notes")
-    expect(sectionAccelerator(0)).toBe("CmdOrCtrl+5")
-    expect(sectionAccelerator(4)).toBe("CmdOrCtrl+9")
-    expect(sectionAccelerator(5)).toBeUndefined()
-    const mine = { id: "mine", label: "Mine", accelerator: "CmdOrCtrl+5", run: () => {} }
-    expect(keys(pageKeys({ sections: [section("tasks")], commands: [mine] }))["5"]).toBe("ext:mine")
+    expect(page["5"]).toBe("showActions")
+    expect(page["6"]).toBe("section:tasks")
+    expect(page["7"]).toBe("section:notes")
+    expect(sectionAccelerator(0)).toBe("CmdOrCtrl+6")
+    expect(sectionAccelerator(3)).toBe("CmdOrCtrl+9")
+    expect(sectionAccelerator(4)).toBeUndefined()
+    const mine = { id: "mine", label: "Mine", accelerator: "CmdOrCtrl+6", run: () => {} }
+    expect(keys(pageKeys({ sections: [section("tasks")], commands: [mine] }))["6"]).toBe("ext:mine")
+  })
+
+  it("writes a shortcut as the Mac does, for tooltips", () => {
+    expect(keysLabel("CmdOrCtrl+Alt+1")).toBe("⌥⌘1")
+    expect(keysLabel("CmdOrCtrl+Shift+f")).toBe("⇧⌘F")
+    expect(keysLabel("Control+`")).toBe("⌃`")
+    expect(keysLabel(undefined)).toBe("")
   })
 
   it("reads ⌘ + one key, or ⌘ + ⌥ + one key, as a page key", () => {
@@ -58,7 +66,7 @@ describe("host extensions", () => {
     expect(pageKey("CmdOrCtrl+Shift+F")).toBeUndefined()
     expect(pageKey("Control+`")).toBeUndefined()
     expect(pageKey(undefined)).toBeUndefined()
-    expect(Object.keys(ACCELERATORS).length).toBe(16)
+    expect(Object.keys(ACCELERATORS).length).toBe(17)
   })
 
   it("leaves the zoom keys out of the page's table: the page reads them itself, from anywhere", () => {

@@ -1319,3 +1319,35 @@ fn commit_messages_are_searched_body_and_all() {
     assert_eq!(grep("  "), json!([]));
     assert!(dispatch(&f.state, "grepHistory", json!({ "id": id, "revs": ["--all"], "query": "x" })).is_err());
 }
+
+#[test]
+fn the_trunk_as_a_list_and_how_busy_it_is() {
+    let f = fixture("trunk-log");
+    call(&f, "addPath", json!({ "path": f.main }));
+    let id = f.main.to_string_lossy().to_string();
+    sh(&f.main, &["tag", "v1.0", "HEAD~1"]);
+    write(&f.main, "pnpm-lock.yaml", &"lock\n".repeat(50));
+    commit(&f.main, "src/after.rs", "after\n", "fix: after the release\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>");
+
+    // First parents only: the merge is one row (its two commits aren't listed), the squash one too.
+    let log = call(&f, "trunkLog", json!({ "id": id, "count": 3 }));
+    let subjects: Vec<&str> = log["items"].as_array().unwrap().iter().map(|c| c["subject"].as_str().unwrap()).collect();
+    assert_eq!(subjects, ["fix: after the release", "feat: squash (#2)", "Merge feat/merged"]);
+    assert_eq!(log["hasMore"], json!(true));
+    let newest = &log["items"][0];
+    assert_eq!((newest["files"].as_u64(), newest["add"].as_u64()), (Some(2), Some(51)), "the lock file is in the list's numbers");
+    assert_eq!(newest["coauthors"], json!(["Claude Opus 5.5"]));
+    assert_eq!(log["items"][2]["parents"], json!(2));
+    assert_eq!((log["items"][2]["files"].as_u64(), log["items"][2]["add"].as_u64()), (Some(1), Some(2)), "a merge against its first parent");
+    let rest = call(&f, "trunkLog", json!({ "id": id, "offset": 3, "count": 10 }));
+    assert_eq!(rest["items"].as_array().unwrap().len(), 2);
+    assert_eq!(rest["hasMore"], json!(false));
+
+    let a = call(&f, "activity", json!({ "id": id }));
+    assert_eq!(a["times"].as_array().unwrap().len(), 5);
+    let recent = a["recent"].as_array().unwrap();
+    assert_eq!((recent[0]["add"].as_u64(), recent[0]["del"].as_u64()), (Some(1), Some(0)), "the lock file left out of the week's lines");
+    assert_eq!(a["release"]["tag"], json!("v1.0"));
+    assert_eq!(a["release"]["since"], json!(2));
+    assert!(a["sync"].is_null(), "no remote");
+}

@@ -131,23 +131,23 @@ describe("keys in a host app's section", () => {
     expect(ui.get().picks).toEqual({})
   })
 
-  it("⌘5 shows the section, not from a text field; the host's own command works from one", () => {
+  it("⌘6 shows the section, not from a text field; the host's own command works from one", () => {
     const jimmy = vi.fn()
     setExtensions({ sections: [tasks], commands: [{ id: "jimmy", label: "Jimmy", accelerator: "CmdOrCtrl+J", run: jimmy }] })
     const keys = keyHandler()
     ui.set({ section: "commits" })
-    press(keys, "5", field, { metaKey: true })
+    press(keys, "6", field, { metaKey: true })
     expect(ui.get().section).toBe("commits")
-    expect(press(keys, "5", page, { metaKey: true }).prevented).toBe(true)
+    expect(press(keys, "6", page, { metaKey: true }).prevented).toBe(true)
     expect(ui.get().section).toBe("tasks")
     press(keys, "j", field, { metaKey: true })
     expect(jimmy).toHaveBeenCalledOnce()
   })
 
-  it("without a host app ⌘5 is nothing", () => {
+  it("without a host app ⌘6 is nothing", () => {
     setExtensions({})
     ui.set({ section: "commits" })
-    const e = press(keyHandler(), "5", page, { metaKey: true })
+    const e = press(keyHandler(), "6", page, { metaKey: true })
     expect(e.prevented).toBe(false)
     expect(ui.get().section).toBe("commits")
   })

@@ -48,7 +48,7 @@ export interface RetraceExtensions {
    * settings on the host's page (`RetraceSettings`). See `ExtShell`.
    */
   shell?: ExtShell
-  /** Sections of the graph area after Commits · Issues · PRs · Actions, on ⌘5 onwards (menu bar's View menu and the page). */
+  /** Sections of the graph area after Home · Commits · Issues · PRs · Actions, on ⌘6 onwards (menu bar's View menu and the page). */
   sections?: ExtSection[]
   /** A mark at the right end of each row in the projects list (hidden while the row is hovered, like its others). */
   projectBadge?: ComponentType<{ project: ExtProject }>
@@ -206,7 +206,7 @@ export { currentContext, subscribeContext } from "@/lib/context"
 
 /**
  * Jumps, for a host's own buttons. `selectProject`: a project, as clicking it in the projects list
- * does. `showSection`: a section, as ⌘1–⌘5 do (false when the project hasn't it: a toast says so).
+ * does. `showSection`: a section, as ⌘1–⌘6 do (false when the project hasn't it: a toast says so).
  * `showItem`: a host section's row, picked with its detail open. `showPr`: a pull request of this
  * project in the PR section. `showBranch`: a branch's commits (its worktree's tab, or a branch tab;
  * false when the project hasn't the branch, locally or on a remote).

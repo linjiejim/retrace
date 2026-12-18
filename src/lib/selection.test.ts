@@ -61,7 +61,7 @@ describe("graph selection", () => {
   })
 
   it("can focus uncommitted changes with no graph row selected", () => {
-    ui.set({ projectId: "/repo", selection: null })
+    ui.set({ projectId: "/repo", section: "commits", selection: null })
     commands.toggleFocus()
     expect(ui.get()).toMatchObject({ selection: null, diffOpen: true, focusMode: true })
     commands.toggleFocus()
@@ -182,7 +182,7 @@ describe("GitHub sections", () => {
 
   it("brings each section back with its detail open or closed as it was left", () => {
     github("https://github.com/o/r")
-    ui.set({ projectId: "/repo", selection: { kind: "commit", hash: "abc" }, diffOpen: true })
+    ui.set({ projectId: "/repo", section: "commits", selection: { kind: "commit", hash: "abc" }, diffOpen: true })
 
     expect(showSection("issues")).toBe(true)
     expect(ui.get()).toMatchObject({ section: "issues", diffOpen: false, focusArea: "graph" })

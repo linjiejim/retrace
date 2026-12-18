@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery, type QueryClient } from "
 import { api, type PrState } from "@/lib/api"
 import { readBoard } from "@/lib/board"
 import { prOfBranch } from "@/lib/github"
-import type { BranchRef, BranchStatus, Overview, PreparedPr, PullRequest, Target, TreeStatus, Trunk, TrunkCompare, Worktree } from "@/lib/types"
+import type { BranchRef, BranchStatus, Overview, PreparedPr, PullRequest, Target, TreeStatus, Trunk, TrunkCompare, TrunkLog, Worktree } from "@/lib/types"
 
 export const targetKey = (t: Target | null) =>
   !t ? "" : t.kind === "commit" ? `c:${t.hash}` : t.kind === "worktree" ? `w:${t.tree}` : `x:${t.base}:${t.tip}`
@@ -59,6 +59,22 @@ export const useHistory = (a: {
   })
 
 const sameHistory = (key: readonly unknown[], rest: unknown[]) => rest.every((v, i) => key[i + 1] === v)
+
+const TRUNK_PAGE = 100
+
+/** The trunk's own commits for the Commits list, a page at a time; every page walks from the same tip. */
+export const useTrunkLog = (id: string | null, tip: string | null) =>
+  useInfiniteQuery({
+    queryKey: ["trunkLog", id, tip],
+    queryFn: ({ pageParam }) => api.trunkLog(id!, tip!, pageParam, TRUNK_PAGE),
+    initialPageParam: 0,
+    getNextPageParam: (last: TrunkLog, pages: TrunkLog[]) => (last.hasMore ? pages.reduce((n, p) => n + p.items.length, 0) : undefined),
+    enabled: !!id && !!tip,
+    staleTime: 60_000,
+  })
+
+/** What the Home section draws from git; read again with the history. */
+export const useActivity = (id: string | null) => useQuery({ queryKey: ["activity", id], queryFn: () => api.activity(id!), enabled: !!id, staleTime: 60_000 })
 
 /** Commits among `revs` whose whole message (body too) holds `query`: git reads every message, so only on request. */
 export const useMessageSearch = (id: string | null, revs: string[], query: string, enabled: boolean) =>
@@ -238,6 +254,8 @@ export function invalidateProject(qc: QueryClient, id: string, opts: { git: bool
   if (opts.git) {
     qc.invalidateQueries({ queryKey: ["overview", id] })
     qc.invalidateQueries({ queryKey: ["history", id] })
+    qc.invalidateQueries({ queryKey: ["trunkLog", id] })
+    qc.invalidateQueries({ queryKey: ["activity", id] })
     qc.invalidateQueries({ queryKey: ["compare", id] })
     qc.invalidateQueries({ queryKey: ["branches", id] })
   }
