@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useIsFetching, useQueries } from "@tanstack/react-query"
-import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
+import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, House, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
 import { api } from "@/lib/api"
 import {
   activePrs,
@@ -44,7 +44,7 @@ import {
   type SavedView,
 } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
-import { appName, extensions } from "@/lib/extensions"
+import { accelerator, appName, extensions, keysLabel, sectionAccelerator } from "@/lib/extensions"
 import type { ExtProjectRef, ExtSection } from "@/ext"
 import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
@@ -121,12 +121,13 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
   const trunkRuns = useTrunkRuns(projectId, github).data
   const red = trunkRuns?.state === "ok" ? failingOnTrunk(trunkRuns.items, overview.trunk?.name ?? null) : []
   const items: { id: Section; icon: LucideIcon; label: string; key: string; count: number | null }[] = [
-    { id: "commits", icon: GitCommitHorizontal, label: t("Commits"), key: "1", count: null },
+    { id: "home", icon: House, label: t("Home"), key: keysLabel(accelerator("showHome")), count: null },
+    { id: "commits", icon: GitCommitHorizontal, label: t("Commits"), key: keysLabel(accelerator("showCommits")), count: null },
     ...(github
       ? [
-          { id: "issues", icon: CircleDot, label: t("Issues"), key: "2", count: issues?.state === "ok" ? issues.total : null },
-          { id: "prs", icon: GitPullRequest, label: t("PRs"), key: "3", count: pulls?.state === "ok" ? pulls.items.length : null },
-          { id: "actions", icon: Workflow, label: t("Actions"), key: "4", count: null },
+          { id: "issues", icon: CircleDot, label: t("Issues"), key: keysLabel(accelerator("showIssues")), count: issues?.state === "ok" ? issues.total : null },
+          { id: "prs", icon: GitPullRequest, label: t("PRs"), key: keysLabel(accelerator("showPrs")), count: pulls?.state === "ok" ? pulls.items.length : null },
+          { id: "actions", icon: Workflow, label: t("Actions"), key: keysLabel(accelerator("showActions")), count: null },
         ]
       : []),
   ]
@@ -153,7 +154,7 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
         )
       })}
       {hosts.map((h, i) => (
-        <HostTab key={h.id} section={h} project={{ id: projectId, repo: repoOf(overview.webUrl) }} on={h.id === section} shortcut={i < 5 ? String(i + 5) : null} />
+        <HostTab key={h.id} section={h} project={{ id: projectId, repo: repoOf(overview.webUrl) }} on={h.id === section} shortcut={keysLabel(sectionAccelerator(i)) || null} />
       ))}
     </div>
   )
@@ -191,7 +192,7 @@ function SectionTab({
 }) {
   const fit = useContext(Fit)
   return (
-    <Tooltip content={shortcut ? `${name}  ⌘${shortcut}` : name} side="bottom" delayDuration={500}>
+    <Tooltip content={shortcut ? `${name}  ${shortcut}` : name} side="bottom" delayDuration={500}>
       <button
         role="tab"
         aria-selected={on}
@@ -810,7 +811,7 @@ function More({ shown, total, url }: { shown: number; total: number | null; url:
 // ---------- rows ----------
 
 // The icon in the same column as the sections and the second row's first button (20px in).
-const rowClass = (current?: boolean) =>
+export const rowClass = (current?: boolean) =>
   cn("flex w-full items-start gap-2.5 rounded-sm py-1 pl-4 pr-2 text-left hover:bg-accent focus-visible:bg-accent", current && "bg-selected hover:bg-selected")
 
 function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateReason">; className?: string }) {

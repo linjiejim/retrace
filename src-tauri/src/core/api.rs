@@ -4,7 +4,7 @@
 use crate::tr;
 use super::config::{self, GroupEntry, Prefs, ProjectEntry};
 use super::model::*;
-use super::{board, cleanup, diff, files, git, github, history, repo, State};
+use super::{activity, board, cleanup, diff, files, git, github, history, repo, State};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -466,6 +466,36 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             let dir = project_dir(state, &id)?;
             let (trunk, _) = trunk_and_trees(state, &id, &dir)?;
             json!(github::discussion(&dir, repo::web_url(&dir, trunk.as_ref()).as_deref(), number)?)
+        }
+        "trunkLog" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                /// The trunk tip the first page was read from: later pages walk from it, so new commits can't shift them.
+                tip: Option<String>,
+                #[serde(default)]
+                offset: usize,
+                count: Option<usize>,
+            }
+            let A { id, tip, offset, count } = args(a)?;
+            let dir = project_dir(state, &id)?;
+            let tip = match tip {
+                Some(t) => Some(t),
+                None => trunk_and_trees(state, &id, &dir)?.0.map(|t| t.tip),
+            };
+            match tip {
+                Some(t) => json!(activity::trunk_log(&dir, &t, offset, count.unwrap_or(100))?),
+                None => json!(TrunkLog { items: vec![], has_more: false }),
+            }
+        }
+        "activity" => {
+            let Id { id } = args(a)?;
+            let dir = project_dir(state, &id)?;
+            let (trunk, _) = trunk_and_trees(state, &id, &dir)?;
+            match trunk {
+                Some(t) => json!(activity::activity(&dir, &t.tip, t.local_tip.as_deref(), t.remote_tip.as_deref())?),
+                None => json!(Activity { times: vec![], recent: vec![], release: None, sync: None }),
+            }
         }
         "prImage" => {
             #[derive(Deserialize)]

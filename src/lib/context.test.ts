@@ -24,7 +24,8 @@ const overview = (webUrl: string | null): Overview => ({
 })
 
 beforeEach(() => {
-  ui.set({ ...initial, projectId: ID })
+  // What's selected in the commits; a project opens at Home, which has none.
+  ui.set({ ...initial, projectId: ID, section: "commits" })
   queryClient.clear()
   queryClient.setQueryData(["overview", ID], overview("https://github.com/jim/app"))
 })

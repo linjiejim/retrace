@@ -19,8 +19,9 @@ import { notify } from "@/components/ui/toast"
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+/** A project opens at its Home; a jump that wants another section shows it right after. */
 export function selectProject(id: string) {
-  ui.set({ projectId: id, selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false, issue: null, run: null, picks: {}, prCursor: null, ghQuery: "", detailOpen: {} })
+  ui.set({ projectId: id, section: "home", selection: null, file: null, preview: null, historyFile: null, query: "", focusMode: false, diffOpen: false, issue: null, run: null, picks: {}, prCursor: null, ghQuery: "", detailOpen: {} })
 }
 
 /**
@@ -28,7 +29,7 @@ export function selectProject(id: string) {
  * does, so the section doesn't flicker away). The GitHub ones need a GitHub remote; a host's says itself.
  */
 export function sectionAvailable(section: Section, projectId: string | null, ov: Pick<Overview, "webUrl"> | undefined): boolean {
-  if (section === "commits") return true
+  if (section === "home" || section === "commits") return true
   if (isGhSection(section)) return !ov || !!ov.webUrl
   const host = extSection(section)
   if (!host || !projectId) return false
@@ -395,6 +396,7 @@ export const commands = {
   openInTerminal: () => openCurrent("terminal"),
   openInEditor: () => openCurrent("editor"),
   openOnGitHub: () => void openOnGitHub(),
+  showHome: () => showSection("home"),
   showCommits: () => showSection("commits"),
   showIssues: () => showSection("issues"),
   showPrs: () => showSection("prs"),
@@ -457,7 +459,7 @@ export function runExt(command: ExtCommand) {
   if (first(`ext:${command.id}`)) command.run()
 }
 
-/** Show a host app's section (⌘5 on), the second call dropped the same way. */
+/** Show a host app's section (⌘6 on), the second call dropped the same way. */
 export function runSection(id: string) {
   if (first(`section:${id}`)) showSection(id)
 }

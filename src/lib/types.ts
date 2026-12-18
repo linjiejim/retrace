@@ -506,3 +506,35 @@ export interface PrDiscussion {
 export interface PreparedPr {
   ahead: number
 }
+
+/** One of the trunk's own commits (first parents), with how much it changed against its first parent. */
+export interface TrunkCommit {
+  hash: string
+  /** 2 or more: a merge. */
+  parents: number
+  author: string
+  time: number
+  subject: string
+  /** Names in its Co-authored-by trailers (an agent's, usually). */
+  coauthors: string[]
+  add: number
+  del: number
+  files: number
+}
+
+export interface TrunkLog {
+  items: TrunkCommit[]
+  hasMore: boolean
+}
+
+/** What the Home section draws from git. */
+export interface Activity {
+  /** When each trunk commit of about the last year was made (seconds), newest first. */
+  times: number[]
+  /** The last fifteen days' trunk commits and their size, lock files left out. */
+  recent: { time: number; add: number; del: number }[]
+  /** The newest tag on the trunk, and how many trunk commits came after it. */
+  release: { tag: string; time: number | null; since: number } | null
+  /** The local trunk against its remote. */
+  sync: { ahead: number; behind: number } | null
+}

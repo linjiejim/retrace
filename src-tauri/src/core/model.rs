@@ -655,3 +655,66 @@ pub struct PrReply {
     pub at: Option<i64>,
     pub url: String,
 }
+
+/// One of the trunk's own commits (first parents), with how much it changed against its first parent.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrunkCommit {
+    pub hash: String,
+    /// How many parents: 2 or more is a merge.
+    pub parents: u32,
+    pub author: String,
+    pub time: i64,
+    pub subject: String,
+    /// Names in its `Co-authored-by` trailers (an agent's, usually).
+    pub coauthors: Vec<String>,
+    pub add: u64,
+    pub del: u64,
+    pub files: u32,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrunkLog {
+    pub items: Vec<TrunkCommit>,
+    pub has_more: bool,
+}
+
+/// A recent trunk commit's size, lock files left out.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DayWork {
+    pub time: i64,
+    pub add: u64,
+    pub del: u64,
+}
+
+/// The newest tag on the trunk's first-parent line.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Release {
+    pub tag: String,
+    pub time: Option<i64>,
+    /// Trunk commits after it: not released yet.
+    pub since: u32,
+}
+
+/// The local trunk against its remote: commits only here, commits only there.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrunkSync {
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+/// What the Home section draws from git.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    /// When each trunk commit of about the last year was made, newest first.
+    pub times: Vec<i64>,
+    /// The last fifteen days' trunk commits and their size.
+    pub recent: Vec<DayWork>,
+    pub release: Option<Release>,
+    pub sync: Option<TrunkSync>,
+}

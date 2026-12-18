@@ -1,7 +1,7 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Search, SlidersHorizontal, Tag, X } from "lucide-react"
+import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitCompareArrows, GitPullRequest, History, House, LetterText, PanelLeftOpen, Pin, PinOff, RefreshCw, Rows3, Search, SlidersHorizontal, Tag, Waypoints, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { openPullRequest, pickItem, pickRow, run, sectionAvailable, showFileHistory, stepItem } from "@/lib/commands"
 import { appName, extSections } from "@/lib/extensions"
@@ -31,6 +31,8 @@ import { PanelHeader } from "@/components/layout/LayoutView"
 import { ArchiveMenu } from "./ArchiveMenu"
 import { BranchPrBadge } from "./PullRequests"
 import { SectionList, SectionTabs, SectionTools } from "./GitHubViews"
+import { CommitList } from "./CommitList"
+import { HomeView } from "./HomeView"
 import { Lanes, lanesWidth, ROW_H } from "./Lanes"
 
 type View = ReturnType<typeof useProjectView>
@@ -40,6 +42,7 @@ export function GraphPanel() {
   const collapsed = useStore(prefs, (s) => s.projectsCollapsed)
   const { projectId, overview, tab, trunk } = view
   const historyFile = useStore(ui, (s) => s.historyFile)
+  const commitsView = useStore(prefs, (s) => s.commitsView)
   const section = useSection()
   const ov = overview.data
   // Issues, pull requests or Actions runs instead of the commits (a GitHub project only), or a host app's section.
@@ -60,14 +63,23 @@ export function GraphPanel() {
             <PanelLeftOpen />
           </IconButton>
         )}
-        {projectId && ov && (ov.webUrl || hosts.length > 0) ? (
+        {projectId && ov ? (
           <FitRow content={`${projectId}|${section}`} max={SECTIONS_FIT_MAX} drag>
             <SectionTabs projectId={projectId} overview={ov} section={section} hosts={hosts} />
           </FitRow>
         ) : (
           <span data-tauri-drag-region className="h-full flex-1" />
         )}
-        {ov && (host ? host.Tools && project && <host.Tools project={project} /> : gh ? <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} /> : <GraphTools view={view} />)}
+        {ov &&
+          (host ? (
+            host.Tools && project && <host.Tools project={project} />
+          ) : gh ? (
+            <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} />
+          ) : section === "home" ? (
+            <RefreshButton />
+          ) : (
+            <GraphTools view={view} />
+          ))}
       </PanelHeader>
       {host && project ? (
         <HostList section={host} project={project} />
@@ -82,6 +94,10 @@ export function GraphPanel() {
           <SubBar />
           <GraphSkeleton />
         </>
+      ) : section === "home" ? (
+        <HomeView projectId={projectId} overview={ov} />
+      ) : commitsView === "list" && !historyFile ? (
+        <CommitList projectId={projectId} overview={ov} />
       ) : (
         <>
           <TabsBar view={view} />
@@ -523,14 +539,53 @@ function BranchPicker({ children, onPick, ...props }: Omit<React.ComponentProps<
 
 // ---------- tools: search, options, refresh ----------
 
+function RefreshButton() {
+  const fetching = useStore(ui, (s) => s.fetching)
+  return (
+    <IconButton label={fetching ? t("Fetching from the remote") : t("Refresh and fetch")} tooltip={fetching ? true : `${t("Refresh and fetch")}  ⌘R`} size="icon-sm" onClick={() => run("refresh")}>
+      <RefreshCw className={cn(fetching && "animate-spin")} />
+    </IconButton>
+  )
+}
+
+/** The Commits section as the trunk's list, or as the graph of every tree and branch. */
+function ViewSwitch({ trunk }: { trunk: string }) {
+  const mode = useStore(prefs, (s) => s.commitsView)
+  const historyFile = useStore(ui, (s) => s.historyFile)
+  // A file's history is drawn in the graph.
+  if (historyFile) return null
+  const option = (value: "list" | "graph", label: string, Icon: typeof Rows3) => (
+    <Tooltip content={label} side="bottom">
+      <button
+        aria-label={label}
+        aria-pressed={mode === value}
+        onClick={() => prefs.set({ commitsView: value })}
+        className={cn("inline-flex size-5 items-center justify-center rounded-xs text-faint-foreground hover:text-foreground", mode === value && "bg-background text-foreground shadow-xs")}
+      >
+        <Icon className="size-3.5" />
+      </button>
+    </Tooltip>
+  )
+  return (
+    <div role="group" aria-label={t("Show commits as")} className="flex h-6 shrink-0 items-center gap-0.5 rounded-sm bg-sunken p-0.5">
+      {option("list", t("{trunk}'s commits as a list", { trunk }), Rows3)}
+      {option("graph", t("Graph of trees and branches"), Waypoints)}
+    </div>
+  )
+}
+
 function GraphTools({ view }: { view: View }) {
   const query = useStore(ui, (s) => s.query)
   const bodies = useStore(prefs, (s) => s.searchBodies)
   const fetching = useStore(ui, (s) => s.fetching)
+  const mode = useStore(prefs, (s) => s.commitsView)
+  const historyFile = useStore(ui, (s) => s.historyFile)
+  const list = mode === "list" && !historyFile
   const input = useRef<HTMLInputElement>(null)
   keyNav.focusSearch = () => input.current?.select()
   return (
     <>
+      <ViewSwitch trunk={view.trunk?.name ?? "main"} />
       {/* Always open; narrower headers give the sections room first. */}
       <div className="flex h-6 w-[200px] shrink-0 items-center gap-1 rounded-sm bg-background pl-2 pr-0.5 text-faint-foreground ring-1 ring-border focus-within:ring-ring @max-[640px]/header:w-[150px] @max-[480px]/header:w-[110px] @max-[380px]/header:w-[80px]">
         <Tooltip content={`${t("Filter commits")}  ⌘F`} side="bottom" delayDuration={700}>
@@ -540,7 +595,7 @@ function GraphTools({ view }: { view: View }) {
               ref={input}
               value={query}
               onChange={(e) => ui.set({ query: e.target.value })}
-              placeholder={bodies ? t("Filter messages, authors, hashes") : t("Filter commits, authors, hashes")}
+              placeholder={bodies && !list ? t("Filter messages, authors, hashes") : t("Filter commits, authors, hashes")}
               aria-label={t("Filter commits")}
               className="w-full min-w-0 bg-transparent text-caption text-foreground outline-none placeholder:text-faint-foreground"
             />
@@ -551,22 +606,24 @@ function GraphTools({ view }: { view: View }) {
             )}
           </label>
         </Tooltip>
-        <Tooltip content={bodies ? t("Searching whole commit messages") : t("Also search whole commit messages")} side="bottom">
-          <button
-            aria-label={t("Also search whole commit messages")}
-            aria-pressed={bodies}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => prefs.set({ searchBodies: !bodies })}
-            className={cn(
-              "inline-flex size-5 shrink-0 items-center justify-center rounded-xs hover:bg-accent hover:text-foreground @max-[380px]/header:hidden",
-              bodies && "bg-primary-subtle text-primary hover:bg-primary-subtle hover:text-primary",
-            )}
-          >
-            <LetterText className="size-3.5" />
-          </button>
-        </Tooltip>
+        {!list && (
+          <Tooltip content={bodies ? t("Searching whole commit messages") : t("Also search whole commit messages")} side="bottom">
+            <button
+              aria-label={t("Also search whole commit messages")}
+              aria-pressed={bodies}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => prefs.set({ searchBodies: !bodies })}
+              className={cn(
+                "inline-flex size-5 shrink-0 items-center justify-center rounded-xs hover:bg-accent hover:text-foreground @max-[380px]/header:hidden",
+                bodies && "bg-primary-subtle text-primary hover:bg-primary-subtle hover:text-primary",
+              )}
+            >
+              <LetterText className="size-3.5" />
+            </button>
+          </Tooltip>
+        )}
       </div>
-      <GraphOptions view={view} />
+      {!list && <GraphOptions view={view} />}
       <IconButton
         label={fetching ? t("Fetching from the remote") : t("Refresh and fetch")}
         tooltip={fetching ? true : `${t("Refresh and fetch")}  ⌘R`}

@@ -3,12 +3,10 @@
 
 import type { Board } from "./board"
 import type {
+  Activity,
   AddResult,
   BranchStatus,
   CleanupCandidate,
-  PatchText,
-  RemoveOutcome,
-  RemoteDeletion,
   CommitDetail,
   FileChange,
   FileContent,
@@ -16,25 +14,29 @@ import type {
   FilePair,
   Group,
   HistoryPage,
+  IssueDetail,
+  Issues,
+  JobLog,
+  Label,
   Overview,
+  PatchText,
+  PrDiscussion,
   Prefs,
   PreparedPr,
   Project,
   ProjectSummary,
   PullRequest,
   PullRequests,
-  PrDiscussion,
+  RemoteDeletion,
   RemoteImage,
-  Issues,
-  IssueDetail,
-  JobLog,
-  Label,
-  RunDetail,
-  WorkflowRuns,
+  RemoveOutcome,
   RepoChanged,
+  RunDetail,
   Target,
   TreeStatus,
   TrunkCompare,
+  TrunkLog,
+  WorkflowRuns,
 } from "./types"
 import { t } from "./i18n"
 
@@ -102,6 +104,10 @@ export const api = {
     foldBranches?: boolean
     openBranches?: string[]
   }) => call<HistoryPage>("history", a),
+  /** The trunk's own commits (first parents) from `tip`, newest first, with their size. */
+  trunkLog: (id: string, tip: string, offset: number, count: number) => call<TrunkLog>("trunkLog", { id, tip, offset, count }),
+  /** For the Home section: the trunk's commit times, recent sizes, newest release, and how it stands with its remote. */
+  activity: (id: string) => call<Activity>("activity", { id }),
   /** Commits among `revs` whose whole message holds `query` (any case). */
   grepHistory: (id: string, revs: string[], query: string) => call<string[]>("grepHistory", { id, revs, query }),
   /** `moved`: a project dragged into or out of a group or the pinned ones, saved with the new order. */

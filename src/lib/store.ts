@@ -77,6 +77,8 @@ export interface UiState {
    * or a section a host app adds (src/ext.ts). The same for every project.
    */
   section: Section
+  /** A day picked on Home's heatmap (`YYYY-MM-DD`): the Commits list scrolls to it, then clears it. */
+  commitDay: string | null
   /** Whether each section's detail was open when it was left; it comes back that way. */
   detailOpen: Partial<Record<Section, boolean>>
   /** The issue and the workflow run picked in their sections (the pull request is the PR tab). */
@@ -91,7 +93,8 @@ export interface UiState {
 }
 
 /** The four built-in sections, or a host app's own (its `ExtSection.id`). */
-export type Section = "commits" | GhSection | (string & {})
+/** `home`: the project at a glance, first and where a project opens. */
+export type Section = "home" | "commits" | GhSection | (string & {})
 
 export const isGhSection = (s: string): s is GhSection => s === "issues" || s === "prs" || s === "actions"
 
@@ -106,6 +109,8 @@ export interface Prefs {
   rendered: boolean
   /** The selected commit's message body above the diff (folded away when false). */
   commitBody: boolean
+  /** The Commits section: the trunk's commits as a list, or the graph of every tree and branch. */
+  commitsView: "list" | "graph"
   /** The window's zoom, 1 = 100% (⌘+ / ⌘- / ⌘0, src/lib/zoom.ts). */
   zoom: number
   /** UI language; "system" follows the macOS language. */
@@ -169,6 +174,7 @@ const defaults: Prefs = {
   changesMode: "changes",
   rendered: true,
   commitBody: true,
+  commitsView: "list",
   zoom: 1,
   language: "system",
   wrap: false,
@@ -256,7 +262,8 @@ export const ui = createStore<UiState>({
   historyDepth: 0,
   adding: null,
   fetching: false,
-  section: "commits",
+  section: "home",
+  commitDay: null,
   detailOpen: {},
   issue: null,
   run: null,

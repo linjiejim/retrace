@@ -146,6 +146,7 @@ export async function installMenu(): Promise<() => void> {
         text: t("View"),
         items: [
           ...hostItems,
+          await item("showHome", "Home"),
           await item("showCommits", "Commits"),
           await item("showIssues", "Issues"),
           await item("showPrs", "Pull Requests"),

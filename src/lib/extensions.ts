@@ -42,8 +42,8 @@ export const extSections = (ext: RetraceExtensions = current): ExtSection[] => e
 /** A host section by its id; undefined for the built-in ones (and anything else). */
 export const extSection = (id: string): ExtSection | undefined => current.sections?.find((s) => s.id === id)
 
-/** ⌘5 for the host's first section, on to ⌘9. */
-export const sectionAccelerator = (index: number): string | undefined => (index < 5 ? `CmdOrCtrl+${index + 5}` : undefined)
+/** ⌘6 for the host's first section, on to ⌘9. */
+export const sectionAccelerator = (index: number): string | undefined => (index < 4 ? `CmdOrCtrl+${index + 6}` : undefined)
 
 /** Built-in shortcuts, in menu syntax. */
 export const ACCELERATORS: Partial<Record<CommandId, string>> = {
@@ -54,10 +54,11 @@ export const ACCELERATORS: Partial<Record<CommandId, string>> = {
   openInTerminal: "Control+`",
   openInEditor: "CmdOrCtrl+Shift+A",
   find: "CmdOrCtrl+F",
-  showCommits: "CmdOrCtrl+1",
-  showIssues: "CmdOrCtrl+2",
-  showPrs: "CmdOrCtrl+3",
-  showActions: "CmdOrCtrl+4",
+  showHome: "CmdOrCtrl+1",
+  showCommits: "CmdOrCtrl+2",
+  showIssues: "CmdOrCtrl+3",
+  showPrs: "CmdOrCtrl+4",
+  showActions: "CmdOrCtrl+5",
   toggleProjects: "CmdOrCtrl+\\",
   toggleDiff: "CmdOrCtrl+J",
   zoomIn: "CmdOrCtrl+=",
@@ -73,6 +74,16 @@ export function accelerator(id: CommandId, ext: RetraceExtensions = current): st
   const keys = ext.keys ?? {}
   if (id in keys) return keys[id] ?? undefined
   return ACCELERATORS[id]
+}
+
+/** A shortcut in menu syntax as the Mac writes it: "CmdOrCtrl+Alt+1" → "⌥⌘1". */
+export function keysLabel(accel: string | undefined): string {
+  if (!accel) return ""
+  const parts = accel.split("+")
+  const key = parts.pop() ?? ""
+  const mods = new Set(parts.map((p) => p.toLowerCase()))
+  const sym = (names: string[], s: string) => (names.some((n) => mods.has(n)) ? s : "")
+  return sym(["control", "ctrl"], "⌃") + sym(["alt", "option"], "⌥") + sym(["shift"], "⇧") + sym(["cmdorctrl", "commandorcontrol", "cmd", "command", "super"], "⌘") + (key.length === 1 ? key.toUpperCase() : key)
 }
 
 /**
@@ -94,7 +105,7 @@ export function eventKey(e: Pick<KeyboardEvent, "key" | "code" | "altKey">): str
   return "alt+" + (m ? m[1].toLowerCase() : e.key.toLowerCase())
 }
 
-/** `section`: show a host section (like ⌘1–4, not from a text field). */
+/** `section`: show a host section (like ⌘1–5, not from a text field). */
 export type PageCommand = { builtin: CommandId } | { section: string } | { ext: ExtCommand }
 
 /**
