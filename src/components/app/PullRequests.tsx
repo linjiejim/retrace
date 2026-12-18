@@ -1,10 +1,11 @@
 import { lazy, Suspense, useState } from "react"
-import { ChevronRight, CircleCheck, CircleDashed, CircleMinus, CircleX, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react"
-import { openLink, showRun } from "@/lib/commands"
-import { actionsRun, checkTally, sortChecks } from "@/lib/github"
+import { ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleMinus, CircleX, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react"
+import { openLink, showIssue, showRun } from "@/lib/commands"
+import { appName } from "@/lib/extensions"
+import { actionsRun, checkTally, discussionCount, repoOf, sortChecks } from "@/lib/github"
 import { ago, dateTime, duration } from "@/lib/display"
 import { prefs, ui, useStore } from "@/lib/store"
-import type { Check, CheckState, PullRequest, Target } from "@/lib/types"
+import type { Check, CheckState, LinkedIssue, PullRequest, Target } from "@/lib/types"
 import { t, tp } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -12,10 +13,10 @@ import { Button, IconButton } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip } from "@/components/ui/tooltip"
-import { useBranchPr, useOverview } from "@/hooks/queries"
+import { useBranchPr, useOverview, usePrDiscussion } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 
-import { DiscussionButton } from "./PrDiscussion"
+import { discussionId, DiscussionJump, PrDiscussionSection } from "./PrDiscussion"
 import { EditLabels, LabelChip } from "./LabelPicker"
 import { TaskActions } from "./TaskActions"
 
@@ -154,6 +155,80 @@ export function Stat({ pr }: { pr: PullRequest }) {
   )
 }
 
+/**
+ * Whether an open pull request can merge now, and if not, why: behind its base, blocked by the
+ * branch rules, conflicts; and whether it merges by itself. Before the pull request's own read
+ * (the list doesn't carry it), only conflicts.
+ */
+function MergeState({ pr }: { pr: PullRequest }) {
+  if (pr.state !== "open") return null
+  const auto = pr.autoMerge
+  const method = auto ? { merge: t("a merge commit"), squash: t("squashed"), rebase: t("rebased") }[auto.method] : ""
+  const state = pr.mergeState ?? (pr.mergeable === "conflicting" ? "dirty" : null)
+  const says =
+    state === "dirty"
+      ? { text: t("Has conflicts"), tone: "text-warning", tip: null }
+      : state === "behind"
+        ? { text: t("Behind {base}", { base: pr.baseRefName }), tone: "text-warning", tip: t("{base} has moved on: the branch rules want this branch up to date before it merges", { base: pr.baseRefName }) }
+        : state === "blocked"
+          ? { text: t("Blocked"), tone: "text-warning", tip: t("The branch rules want a review or a required check first") }
+          : state === "unstable"
+            ? { text: t("Can merge, a check failed"), tone: "text-success", tip: t("The check that failed isn't required") }
+            : state === "clean"
+              ? { text: t("Can merge"), tone: "text-success", tip: null }
+              : null
+  if (!says && !auto) return null
+  const item = (text: string, tone: string, tip: string | null) => {
+    const span = <span className={tone}>{text}</span>
+    return (
+      <>
+        <span>·</span>
+        {tip ? <Tooltip content={tip}>{span}</Tooltip> : span}
+      </>
+    )
+  }
+  return (
+    <>
+      {says && item(says.text, says.tone, says.tip)}
+      {auto &&
+        item(
+          t("Auto-merge on"),
+          "text-info",
+          auto.by ? t("Turned on by {who}: merges by itself ({method}) once the rules are met", { who: auto.by, method }) : t("Merges by itself ({method}) once the rules are met", { method }),
+        )}
+    </>
+  )
+}
+
+/** The issues the pull request closes when it merges: this repository's open in the Issues section, another's in the browser. */
+function Closes({ issues }: { issues: LinkedIssue[] }) {
+  const webUrl = useOverview(useStore(ui, (s) => s.projectId)).data?.webUrl
+  const here = repoOf(webUrl)?.toLowerCase()
+  if (!issues.length) return null
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption">
+      <span className="text-faint-foreground">{t("Closes")}</span>
+      {issues.map((i) => {
+        const elsewhere = !here || i.repo.toLowerCase() !== here
+        const Icon = i.state === "open" ? CircleDot : CircleCheck
+        return (
+          <Tooltip key={i.url || i.number} content={elsewhere ? t("Open issue #{n} in the browser", { n: i.number }) : t("See issue #{n} here", { n: i.number, name: appName() })}>
+            <button
+              onClick={() => (elsewhere ? openLink(i.url) : showIssue(i.number))}
+              className="-mx-1 inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs px-1 text-left hover:bg-accent"
+            >
+              <Icon className={cn("size-3.5 shrink-0", i.state === "open" ? "text-success" : "text-primary")} aria-hidden />
+              <span className="font-mono text-muted-foreground">{elsewhere ? `${i.repo}#${i.number}` : `#${i.number}`}</span>
+              <span className="truncate text-foreground">{i.title}</span>
+              {elsewhere && <ExternalLink className="size-3 shrink-0 text-faint-foreground" />}
+            </button>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
+
 // ---------- above the diff ----------
 
 /** Above the diff of a pull request's whole change: what GitHub shows at the top of the PR. */
@@ -187,16 +262,23 @@ function DescriptionSkeleton() {
 export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr: PullRequest; target: Target | null; fill?: boolean }) {
   const showBody = useStore(prefs, (s) => s.commitBody) || !!fill
   const body = pr.body?.trim()
+  const discussion = usePrDiscussion(projectId, pr.number).data
+  // The toggle folds the description and the comments under it together.
+  const foldable = !fill && (!!body || (!!discussion && discussionCount(discussion) > 0))
+  const toComments = () => {
+    if (!showBody) prefs.set({ commitBody: true })
+    requestAnimationFrame(() => document.getElementById(discussionId(pr.number))?.scrollIntoView({ block: "start", behavior: "smooth" }))
+  }
   const when = pr.state === "merged" ? pr.mergedAt : pr.state === "closed" ? pr.closedAt : pr.updatedAt
   const whenLabel = pr.state === "merged" ? t("Merged {time}", { time: when ? ago(when) : "" }) : pr.state === "closed" ? t("Closed {time}", { time: when ? ago(when) : "" }) : t("Updated {time}", { time: when ? ago(when) : "" })
 
   return (
     <div className={cn("selectable overflow-y-auto px-3 py-2", fill ? "min-h-0 flex-1" : "max-h-[40%] shrink-0 border-b")}>
       <div className="flex items-start gap-1">
-        {body && !fill && (
-          <Tooltip content={showBody ? t("Hide the description") : t("Show the description")}>
+        {foldable && (
+          <Tooltip content={showBody ? t("Hide the description and comments") : t("Show the description and comments")}>
             <button
-              aria-label={showBody ? t("Hide the description") : t("Show the description")}
+              aria-label={showBody ? t("Hide the description and comments") : t("Show the description and comments")}
               aria-expanded={showBody}
               onClick={() => prefs.set({ commitBody: !showBody })}
               className="-ml-1 mt-px inline-flex size-5 shrink-0 items-center justify-center rounded-xs text-faint-foreground hover:bg-accent hover:text-foreground"
@@ -208,7 +290,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
         <h2 className="min-w-0 flex-1 text-body font-semibold [overflow-wrap:anywhere]">
           {pr.title} <span className="font-normal text-faint-foreground">#{pr.number}</span>
         </h2>
-        {target && <DiscussionButton projectId={projectId} pr={pr} target={target} />}
+        {target && <DiscussionJump projectId={projectId} pr={pr} onJump={toComments} />}
         <TaskActions thing={{ pr: { number: pr.number, title: pr.title, url: pr.url } }} variant="ghost" className="-my-1 shrink-0" />
         <Tooltip content={t("Open PR #{n} in the browser", { n: pr.number })}>
           <Button size="sm" variant="ghost" className="-my-1 -mr-1.5 shrink-0" onClick={() => openLink(pr.url)}>
@@ -244,12 +326,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
             <Review pr={pr} />
           </>
         )}
-        {pr.state === "open" && pr.mergeable === "conflicting" && (
-          <>
-            <span>·</span>
-            <span className="text-warning">{t("Has conflicts")}</span>
-          </>
-        )}
+        <MergeState pr={pr} />
         <span>·</span>
         <Stat pr={pr} />
         <span>{tp("{n} file", "{n} files", pr.changedFiles)}</span>
@@ -260,6 +337,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
         {/* One per pull request: switching to another closes this one's picker (and sends its change). */}
         <EditLabels key={`${projectId}:${pr.number}`} projectId={projectId} number={pr.number} labels={pr.labels} tag={!pr.labels.length} />
       </div>
+      {discussion && <Closes issues={discussion.closes} />}
       {/* Read from the list, the description isn't here yet: it comes with the PR's own read. */}
       {pr.body === null && <DescriptionSkeleton />}
       {body && showBody && target && (
@@ -269,6 +347,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
           </Suspense>
         </div>
       )}
+      {showBody && target && <PrDiscussionSection projectId={projectId} pr={pr} target={target} />}
     </div>
   )
 }

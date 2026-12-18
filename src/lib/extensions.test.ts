@@ -58,6 +58,12 @@ describe("host extensions", () => {
     expect(pageKey("CmdOrCtrl+Shift+F")).toBeUndefined()
     expect(pageKey("Control+`")).toBeUndefined()
     expect(pageKey(undefined)).toBeUndefined()
-    expect(Object.keys(ACCELERATORS).length).toBe(13)
+    expect(Object.keys(ACCELERATORS).length).toBe(16)
+  })
+
+  it("leaves the zoom keys out of the page's table: the page reads them itself, from anywhere", () => {
+    const page = keys(pageKeys({}))
+    expect(["=", "-", "0"].map((k) => page[k])).toEqual([undefined, undefined, undefined])
+    expect(ACCELERATORS.zoomIn).toBe("CmdOrCtrl+=")
   })
 })

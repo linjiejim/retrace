@@ -20,6 +20,7 @@ import { DiffPanel } from "@/components/app/DiffPanel"
 import { SettingsDialog } from "@/components/app/SettingsDialog"
 import { AddProjectsDialog } from "@/components/app/AddProjectsDialog"
 import { ReleaseNotesDialog, useReleaseNotes } from "@/components/ui/release-notes"
+import { watchZoom } from "@/lib/zoom"
 
 const NONE: PanelId[] = []
 
@@ -51,6 +52,7 @@ export default function App() {
   }, [])
 
   useEffect(() => (updaterEnabled() ? scheduleUpdateChecks() : undefined), [])
+  useEffect(() => watchZoom(), [])
 
   // The first launch on a newer version says so once, with what changed; the app only (the browser
   // dev bridge has no version of its own), and not in a host app without updates (its version isn't Retrace's).

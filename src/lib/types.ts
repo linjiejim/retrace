@@ -291,6 +291,14 @@ export interface PullRequest {
   /** Logins of the people asked to review, slugs of the teams. */
   reviewRequests: string[]
   assignees: string[]
+  /**
+   * Only when one pull request is read, and only while it's open: whether it can merge now.
+   * `behind`: the base moved on and the rules want it up to date; `blocked`: a review or a required
+   * check the rules want; `unstable`: a check that isn't required failed. Null while GitHub works it out.
+   */
+  mergeState?: "clean" | "behind" | "blocked" | "dirty" | "unstable" | "draft" | null
+  /** Auto-merge is on: it merges by itself once what the rules want is there. */
+  autoMerge?: { method: "merge" | "squash" | "rebase"; by: string | null } | null
 }
 
 /** A label on GitHub. `color`: six hex digits, without `#`. */
@@ -475,9 +483,21 @@ export interface PrThread {
   comments: PrReply[]
 }
 
+/** An issue a pull request closes when it merges, maybe in another repository. */
+export interface LinkedIssue {
+  number: number
+  title: string
+  state: "open" | "closed"
+  url: string
+  /** `owner/name`. */
+  repo: string
+}
+
 export interface PrDiscussion {
   posts: PrPost[]
   threads: PrThread[]
+  /** The issues it closes when it merges. */
+  closes: LinkedIssue[]
   /** More than Retrace reads in one go (100 of each); the rest is on GitHub. */
   truncated: boolean
 }

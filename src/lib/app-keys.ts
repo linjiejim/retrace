@@ -2,15 +2,26 @@
 // drops the second of the two calls), Esc, F, L, ↑ ↓ j k, → Enter, ←. A host app may move or add some
 // (src/ext.ts). Kept out of App so the routing can be tested without a page.
 
+import { inTauri } from "./api"
 import { closeDiff, currentSection, openPullRequest, picked, run, runExt, runSection } from "./commands"
 import { eventKey, extSection, pageKeys, workspaceActive } from "./extensions"
 import { keyNav } from "./keys"
 import { ui } from "./store"
+import { zoomKey } from "./zoom"
 
-/** The window's keydown handler, with the ⌘ key table as it is when it's made (after the host's changes). */
-export function keyHandler(): (e: KeyboardEvent) => void {
+/**
+ * The window's keydown handler, with the ⌘ key table as it is when it's made (after the host's changes).
+ * `zoom`: the page zooms the window (the app); in a browser its own zoom has the keys.
+ */
+export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: KeyboardEvent) => void {
   const MOD = pageKeys()
   return (e) => {
+    // Zoom works from anywhere: a text field, a dialog, a host's own page.
+    const z = zoom ? zoomKey(e) : undefined
+    if (z) {
+      e.preventDefault()
+      return run(z)
+    }
     const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
     const s = ui.get()
     const mod = e.metaKey || e.ctrlKey

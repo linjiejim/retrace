@@ -62,6 +62,7 @@ describe("discussion", () => {
       post({ kind: "review", id: "R3", body: "", state: "approved" }),
     ],
     threads: [thread("R1", 2), thread("R9")],
+    closes: [],
     truncated: false,
   }
 

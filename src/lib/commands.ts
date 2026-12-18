@@ -13,6 +13,7 @@ import { activateWorkspace, extSection, shell } from "./extensions"
 import { repoOf } from "./github"
 import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
 import { checkForUpdates } from "./updater"
+import { zoomIn, zoomOut, zoomReset } from "./zoom"
 import { boardQuery, branchKey, invalidateProject, prKey, summaryQuery, treeKey } from "@/hooks/queries"
 import { notify } from "@/components/ui/toast"
 
@@ -106,6 +107,11 @@ export function pickPr(n: number) {
 /** From an issue, a run or a check: the pull request in its section. */
 export function showPr(n: number) {
   if (showSection("prs")) openPullRequest(n)
+}
+
+/** From a pull request: an issue it closes, in the Issues section. */
+export function showIssue(n: number) {
+  if (showSection("issues")) ui.set({ issue: n, diffOpen: true })
 }
 
 /** From a check: the run in the Actions section. */
@@ -394,6 +400,9 @@ export const commands = {
   showPrs: () => showSection("prs"),
   showActions: () => showSection("actions"),
   find: () => keyNav.focusSearch?.(),
+  zoomIn,
+  zoomOut,
+  zoomReset,
   toggleProjects: () => prefs.set((p) => ({ projectsCollapsed: !p.projectsCollapsed })),
   // A GitHub section with nothing picked has no detail to show.
   toggleDiff: () => (ui.get().diffOpen ? closeDiff() : picked(currentSection()) && ui.set({ diffOpen: true })),
@@ -431,7 +440,7 @@ function first(key: string): boolean {
 }
 
 /** Commands that don't need Retrace's part of a host's window in front. */
-const ANYWHERE: ReadonlySet<CommandId> = new Set(["settings", "checkForUpdates"])
+const ANYWHERE: ReadonlySet<CommandId> = new Set(["settings", "checkForUpdates", "zoomIn", "zoomOut", "zoomReset"])
 
 /**
  * Run a command. The page and the native menu can both see one shortcut; the second call is dropped.

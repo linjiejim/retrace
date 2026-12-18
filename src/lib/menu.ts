@@ -168,6 +168,10 @@ export async function installMenu(): Promise<() => void> {
           // …and a fixed layout.
           ...(inShell ? [] : [await sep(), await item("resetLayout", "Restore Default Layout")]),
           await sep(),
+          await item("zoomReset", "Actual Size"),
+          await item("zoomIn", "Zoom In"),
+          await item("zoomOut", "Zoom Out"),
+          await sep(),
           await sys("Fullscreen", "Enter Full Screen"),
         ],
       }),

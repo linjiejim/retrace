@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, FolderOpen, List, ListTree, Search, X } from "lucide-react"
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, FolderOpen, GitBranch, GitCommitHorizontal, HardDrive, List, ListTree, Search, X } from "lucide-react"
 import { clickFile, openFile, openInProject, openPreview } from "@/lib/commands"
 import { shortHash, tildify } from "@/lib/display"
 import { keyNav } from "@/lib/keys"
@@ -300,12 +300,15 @@ function FilesView({ projectId, target, changes, headLabel }: { projectId: strin
     })
   }, [preview])
 
+  // Which version the tree is: always in sight, the files of a commit and those on disk look alike.
   const version =
     target.kind === "worktree"
-      ? { label: t("Disk"), tip: t("Files on disk in {path} (with uncommitted changes)", { path: tildify(target.tree) }) }
+      ? { icon: HardDrive, label: t("On disk, with uncommitted changes"), tip: t("Files on disk in {path} (with uncommitted changes)", { path: tildify(target.tree) }) }
       : target.kind === "commit"
-        ? { label: shortHash(target.hash), tip: t("Files as of commit {hash}", { hash: shortHash(target.hash) }) }
-        : { label: shortHash(target.tip), tip: t("Files at {branch}'s latest commit {hash}", { branch: headLabel, hash: shortHash(target.tip) }) }
+        ? { icon: GitCommitHorizontal, label: t("Files as of commit {hash}", { hash: shortHash(target.hash) }), tip: target.hash }
+        : // The hash first: a pull request's name is long, and it's the version that says which files these are.
+          { icon: GitBranch, label: t("Files at the latest commit {hash}", { hash: shortHash(target.tip) }), of: headLabel, tip: t("Files at {branch}'s latest commit {hash}", { branch: headLabel, hash: shortHash(target.tip) }) }
+  const VersionIcon = version.icon
 
   return (
     <>
@@ -319,18 +322,21 @@ function FilesView({ projectId, target, changes, headLabel }: { projectId: strin
             placeholder={t("Filter files")}
             className="w-full min-w-0 bg-transparent text-caption text-foreground outline-none placeholder:text-faint-foreground"
           />
-          {query ? (
+          {query && (
             <button aria-label={t("Clear filter")} onClick={() => setQuery("")} className="hover:text-foreground">
               <X className="size-3.5" />
             </button>
-          ) : (
-            <Tooltip content={version.tip}>
-              <span className="shrink-0 font-mono text-caption">{version.label}</span>
-            </Tooltip>
           )}
         </label>
         {!q && folders.length > 0 && <FoldButton allClosed={expanded.size === 0} onFold={(o) => setExpanded(o ? new Set(folders) : new Set())} />}
       </Toolbar>
+      <Tooltip content={version.tip}>
+        <div className="flex h-7 shrink-0 items-center gap-1.5 px-3 text-caption text-muted-foreground">
+          <VersionIcon className="size-3.5 shrink-0 text-faint-foreground" aria-hidden />
+          <span className="shrink-0">{version.label}</span>
+          {"of" in version && <span className="min-w-0 truncate text-faint-foreground">{version.of}</span>}
+        </div>
+      </Tooltip>
       {files.isError ? (
         <StateView size="sm" kind="error" description={files.error.message} onRetry={() => files.refetch()} />
       ) : !files.data ? (
