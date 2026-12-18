@@ -207,4 +207,32 @@ describe("keys in a host's shell (src/ext.ts `shell`)", () => {
     expect(tab).toHaveBeenCalledOnce()
     expect(ui.get().section).toBe("issues")
   })
+
+  it("zooms the window from anywhere in the app, and leaves the keys to a browser's own zoom", async () => {
+    const { prefs } = await import("./store")
+    prefs.set({ zoom: 1 })
+    active = false
+    const keys = keyHandler({ zoom: true })
+    // ⌘+ is ⇧= on most keyboards; from a text field and with the shell showing something else too.
+    expect(press(keys, "+", field, { metaKey: true }).prevented).toBe(true)
+    expect(prefs.get().zoom).toBe(1.1)
+    expect(active).toBe(false)
+    clock += 1000
+    vi.spyOn(performance, "now").mockReturnValue(clock)
+    dialog = true
+    press(keys, "-", page, { metaKey: true })
+    expect(prefs.get().zoom).toBe(1)
+    clock += 1000
+    vi.spyOn(performance, "now").mockReturnValue(clock)
+    press(keys, "=", page, { metaKey: true })
+    clock += 1000
+    vi.spyOn(performance, "now").mockReturnValue(clock)
+    press(keys, "0", page, { metaKey: true })
+    expect(prefs.get().zoom).toBe(1)
+    dialog = false
+    active = true
+    const browser = keyHandler({ zoom: false })
+    expect(press(browser, "=", page, { metaKey: true }).prevented).toBe(false)
+    expect(prefs.get().zoom).toBe(1)
+  })
 })

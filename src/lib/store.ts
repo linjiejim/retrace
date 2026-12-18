@@ -106,6 +106,8 @@ export interface Prefs {
   rendered: boolean
   /** The selected commit's message body above the diff (folded away when false). */
   commitBody: boolean
+  /** The window's zoom, 1 = 100% (⌘+ / ⌘- / ⌘0, src/lib/zoom.ts). */
+  zoom: number
   /** UI language; "system" follows the macOS language. */
   language: LangPref
   wrap: boolean
@@ -167,6 +169,7 @@ const defaults: Prefs = {
   changesMode: "changes",
   rendered: true,
   commitBody: true,
+  zoom: 1,
   language: "system",
   wrap: false,
   layout: DEFAULT_LAYOUT,
@@ -193,6 +196,7 @@ function loadPrefs(): Prefs {
     if (!isValid(saved.layout)) saved.layout = DEFAULT_LAYOUT
     if (!isValid(saved.focusLayout, FOCUS_PANELS)) saved.focusLayout = DEFAULT_FOCUS_LAYOUT
     if (!isValid(saved.shellLayout, SHELL_PANELS)) saved.shellLayout = DEFAULT_SHELL_LAYOUT
+    if (typeof saved.zoom !== "number" || !(saved.zoom >= 0.5 && saved.zoom <= 2)) saved.zoom = 1
     return saved
   } catch {
     return defaults

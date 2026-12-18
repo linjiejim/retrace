@@ -60,7 +60,13 @@ export const ACCELERATORS: Partial<Record<CommandId, string>> = {
   showActions: "CmdOrCtrl+4",
   toggleProjects: "CmdOrCtrl+\\",
   toggleDiff: "CmdOrCtrl+J",
+  zoomIn: "CmdOrCtrl+=",
+  zoomOut: "CmdOrCtrl+-",
+  zoomReset: "CmdOrCtrl+0",
 }
+
+/** The page reads these itself (src/lib/zoom.ts `zoomKey`): from anywhere, and ⇧ too for ⌘+. */
+const ZOOM_COMMANDS: ReadonlySet<CommandId> = new Set(["zoomIn", "zoomOut", "zoomReset"])
 
 /** A built-in command's shortcut after the host's changes. */
 export function accelerator(id: CommandId, ext: RetraceExtensions = current): string | undefined {
@@ -98,6 +104,7 @@ export type PageCommand = { builtin: CommandId } | { section: string } | { ext: 
 export function pageKeys(ext: RetraceExtensions = current): Map<string, PageCommand> {
   const map = new Map<string, PageCommand>()
   for (const id of Object.keys(ACCELERATORS) as CommandId[]) {
+    if (ZOOM_COMMANDS.has(id)) continue
     const key = pageKey(accelerator(id, ext))
     if (key) map.set(key, { builtin: id })
   }
