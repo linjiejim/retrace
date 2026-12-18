@@ -109,6 +109,11 @@ export function showPr(n: number) {
   if (showSection("prs")) openPullRequest(n)
 }
 
+/** From a pull request: an issue it closes, in the Issues section. */
+export function showIssue(n: number) {
+  if (showSection("issues")) ui.set({ issue: n, diffOpen: true })
+}
+
 /** From a check: the run in the Actions section. */
 export function showRun(id: number) {
   if (showSection("actions")) ui.set({ run: id, diffOpen: true })

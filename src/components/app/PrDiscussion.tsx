@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react"
-import { ChevronRight, CircleCheck, CircleDot, CircleSlash, ExternalLink, FileDiff, MessageSquare, RefreshCw } from "lucide-react"
+import { ChevronRight, CircleCheck, CircleDot, CircleSlash, ExternalLink, FileDiff, MessageSquare } from "lucide-react"
 import { openFile, openLink } from "@/lib/commands"
 import { ago, dateTime } from "@/lib/display"
 import { t } from "@/lib/i18n"
@@ -8,7 +8,6 @@ import type { PrPost, PrReply, PrThread, PullRequest, ReviewState, Target } from
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button, IconButton } from "@/components/ui/button"
-import { Drawer, DrawerBody, DrawerContent, DrawerHeader } from "@/components/ui/drawer"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
 import { Tooltip } from "@/components/ui/tooltip"
@@ -17,85 +16,60 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 
 const Markdown = lazy(() => import("./Markdown"))
 
-/** The button in the PR card: the count, and the drawer it opens. */
-export function DiscussionButton({ projectId, pr, target }: { projectId: string; pr: PullRequest; target: Target }) {
-  const [open, setOpen] = useState(false)
+/** Where the card's discussion starts, for the count in its header to scroll to. */
+export const discussionId = (n: number) => `pr-discussion-${n}`
+
+/** The count in the PR card's header: how much was said, a click away. Nothing while there's nothing. */
+export function DiscussionJump({ projectId, pr, onJump }: { projectId: string; pr: PullRequest; onJump: () => void }) {
   const q = usePrDiscussion(projectId, pr.number)
-  const count = q.data ? discussionCount(q.data) : null
+  const count = q.data ? discussionCount(q.data) : 0
+  if (!count) return null
   return (
-    <>
-      <Tooltip content={t("Comments and reviews")}>
-        <Button size="sm" variant="ghost" className="-my-1 shrink-0" aria-label={t("Comments and reviews")} onClick={() => setOpen(true)}>
-          <MessageSquare />
-          {count !== null && <span className="tabular-nums">{count}</span>}
-        </Button>
-      </Tooltip>
-      <Drawer open={open} onOpenChange={setOpen}>
-        <DrawerContent size="md">
-          <DrawerHeader
-            title={t("Discussion on PR #{n}", { n: pr.number })}
-            description={pr.title}
-            actions={
-              <>
-                <IconButton label={t("Refresh")} size="icon-sm" className="text-muted-foreground" disabled={q.isFetching} onClick={() => q.refetch()}>
-                  <RefreshCw className={cn(q.isFetching && "animate-spin")} />
-                </IconButton>
-                <IconButton label={t("Open PR #{n} in the browser", { n: pr.number })} size="icon-sm" className="text-muted-foreground" onClick={() => openLink(pr.url)}>
-                  <ExternalLink />
-                </IconButton>
-              </>
-            }
-          />
-          <DrawerBody className="selectable">
-            <DiscussionBody query={q} projectId={projectId} target={target} pr={pr} onFile={() => setOpen(false)} />
-          </DrawerBody>
-        </DrawerContent>
-      </Drawer>
-    </>
+    <Tooltip content={t("Comments and reviews")}>
+      <Button size="sm" variant="ghost" className="-my-1 shrink-0" aria-label={t("Comments and reviews")} onClick={onJump}>
+        <MessageSquare />
+        <span className="tabular-nums">{count}</span>
+      </Button>
+    </Tooltip>
   )
 }
 
-function DiscussionBody({
-  query,
-  projectId,
-  target,
-  pr,
-  onFile,
-}: {
-  query: ReturnType<typeof usePrDiscussion>
-  projectId: string
-  target: Target
-  pr: PullRequest
-  onFile: () => void
-}) {
+/**
+ * The conversation under the description, in time order as on GitHub: comments, reviews with the
+ * line comments made in them, then any other line comments. Pictures added in a later comment show
+ * where they were added.
+ */
+export function PrDiscussionSection({ projectId, pr, target }: { projectId: string; pr: PullRequest; target: Target }) {
+  const query = usePrDiscussion(projectId, pr.number)
   const slow = useDelayedFlag(query.isPending)
   if (query.isPending) {
     return slow ? (
-      <div className="space-y-5" aria-busy>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="space-y-2">
-            <Skeleton className="h-3 w-40" />
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-        ))}
+      <div className="mt-3 space-y-2 border-t pt-3" aria-busy>
+        <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-3 w-full" />
+        <Skeleton className="h-3 w-2/3" />
       </div>
     ) : null
   }
   if (query.isError) {
-    return <StateView size="sm" kind="error" title={t("Couldn't read the discussion")} description={query.error instanceof Error ? query.error.message : String(query.error)} onRetry={() => query.refetch()} />
+    return (
+      <div className="mt-3 border-t pt-3">
+        <StateView size="sm" kind="error" title={t("Couldn't read the discussion")} description={query.error instanceof Error ? query.error.message : String(query.error)} onRetry={() => query.refetch()} />
+      </div>
+    )
   }
   const { posts, loose } = arrange(query.data)
-  if (posts.length === 0 && loose.length === 0) {
-    return <StateView size="sm" kind="empty" icon={<MessageSquare />} title={t("No comments or reviews yet")} />
-  }
+  if (posts.length === 0 && loose.length === 0) return null
   const md = (text: string) => (
     <Suspense fallback={<Skeleton className="h-3 w-1/2" />}>
       <Markdown compact remoteImages text={text} path="" projectId={projectId} target={target} />
     </Suspense>
   )
   return (
-    <div className="space-y-5">
+    <section id={discussionId(pr.number)} className="mt-3 scroll-mt-2 space-y-5 border-t pt-3">
+      <h3 className="text-small font-medium text-muted-foreground">
+        {t("Comments and reviews")} <span className="tabular-nums">{discussionCount(query.data)}</span>
+      </h3>
       {posts.map(({ post, threads }, i) => (
         <article key={post.id ?? `${post.url}-${i}`} className="space-y-2">
           <PostHeader post={post} />
@@ -105,17 +79,17 @@ function DiscussionBody({
             </div>
           )}
           {threads.map((th, j) => (
-            <Thread key={j} thread={th} md={md} onFile={onFile} />
+            <Thread key={j} thread={th} md={md} />
           ))}
         </article>
       ))}
       {loose.length > 0 && (
-        <section className="space-y-2">
+        <div className="space-y-2">
           <h3 className="text-small font-medium text-muted-foreground">{t("Other line comments")}</h3>
           {loose.map((th, j) => (
-            <Thread key={j} thread={th} md={md} onFile={onFile} />
+            <Thread key={j} thread={th} md={md} />
           ))}
-        </section>
+        </div>
       )}
       {query.data.truncated && (
         <p className="flex items-center gap-2 border-t pt-3 text-small text-muted-foreground">
@@ -126,7 +100,7 @@ function DiscussionBody({
           </Button>
         </p>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -175,7 +149,7 @@ function LinkOut({ url }: { url: string }) {
   )
 }
 
-function Thread({ thread, md, onFile }: { thread: PrThread; md: (text: string) => React.ReactNode; onFile: () => void }) {
+function Thread({ thread, md }: { thread: PrThread; md: (text: string) => React.ReactNode }) {
   // Resolved ones start folded, as on GitHub.
   const [open, setOpen] = useState(!thread.resolved)
   const line = thread.line ?? thread.originalLine
@@ -204,10 +178,7 @@ function Thread({ thread, md, onFile }: { thread: PrThread; md: (text: string) =
             tooltip={false}
             size="icon-sm"
             className="-my-1 size-6 text-faint-foreground"
-            onClick={() => {
-              onFile()
-              openFile({ path: thread.path, oldPath: null })
-            }}
+            onClick={() => openFile({ path: thread.path, oldPath: null })}
           >
             <FileDiff className="size-3.5" />
           </IconButton>

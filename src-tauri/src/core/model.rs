@@ -379,6 +379,22 @@ pub struct PullRequest {
     /// Logins of the people asked to review, and slugs of the teams.
     pub review_requests: Vec<String>,
     pub assignees: Vec<String>,
+    /// Only when one pull request is read, and only while it's open: whether it can merge now.
+    /// `clean` | `behind` (the base moved on and the rules want it up to date) | `blocked` (a
+    /// review or a required check the rules want) | `dirty` (conflicts) | `unstable` (a check
+    /// that isn't required failed) | `draft`; `None` while GitHub works it out.
+    pub merge_state: Option<&'static str>,
+    /// Auto-merge is on: it merges by itself once what the rules want is there.
+    pub auto_merge: Option<AutoMerge>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoMerge {
+    /// `merge` | `squash` | `rebase`
+    pub method: &'static str,
+    /// Who turned it on.
+    pub by: Option<String>,
 }
 
 /// A label on GitHub. `color`: six hex digits, as GitHub stores it (no `#`).
@@ -576,8 +592,23 @@ pub struct RemoteImage {
 pub struct PrDiscussion {
     pub posts: Vec<PrPost>,
     pub threads: Vec<PrThread>,
+    /// The issues it closes when it merges (linked on GitHub), maybe in another repository.
+    pub closes: Vec<LinkedIssue>,
     /// GitHub had more than Retrace reads in one go (100 of each); the rest is on GitHub.
     pub truncated: bool,
+}
+
+/// An issue a pull request closes when it merges.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedIssue {
+    pub number: u32,
+    pub title: String,
+    /// `open` | `closed`
+    pub state: &'static str,
+    pub url: String,
+    /// `owner/name` of its repository.
+    pub repo: String,
 }
 
 /// A comment on the conversation, or a review (its summary; its line comments are threads).

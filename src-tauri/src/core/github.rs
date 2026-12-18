@@ -6,7 +6,7 @@
 //! loads anything remote itself: GitHub's own (attachments, files in the repository) through gh,
 //! anything else with the system's curl, without cookies. Only bytes that are an image come back.
 
-use super::model::{Check, Label, PrDiscussion, PrPost, PrReply, PrThread, PreparedPr, PullRequest, PullRequests, RemoteImage};
+use super::model::{AutoMerge, Check, Label, LinkedIssue, PrDiscussion, PrPost, PrReply, PrThread, PreparedPr, PullRequest, PullRequests, RemoteImage};
 use super::{git, repo};
 use crate::tr;
 use anyhow::{bail, Result};
@@ -144,7 +144,7 @@ pub fn view(dir: &Path, web_url: Option<&str>, number: u32) -> Result<PullReques
     let Some(slug) = web_url.and_then(repo_slug) else {
         bail!(tr!("这个项目没有 GitHub 远程仓库", "This project has no GitHub remote"));
     };
-    let fields = format!("{FIELDS},body");
+    let fields = format!("{FIELDS},body,mergeStateStatus,autoMergeRequest");
     let text = run(dir, &["pr", "view", &number.to_string(), "-R", &slug, "--json", &fields]).map_err(|f| anyhow::anyhow!(f.to_string()))?;
     let v: Value = serde_json::from_str(&text).map_err(|_| anyhow::anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output")))?;
     parse_pr(&v).ok_or_else(|| anyhow::anyhow!(tr!("看不懂 gh 的输出", "Couldn't read gh's output")))
@@ -317,9 +317,10 @@ const DISCUSSION: &str = "query($owner:String!,$name:String!,$n:Int!){repository
 comments(first:100){totalCount nodes{author{login} body createdAt url isMinimized}}\
 reviews(first:100){totalCount nodes{id author{login} body state submittedAt url}}\
 reviewThreads(first:100){totalCount nodes{isResolved isOutdated path line startLine originalLine diffSide \
-comments(first:100){totalCount nodes{author{login} body createdAt url diffHunk pullRequestReview{id}}}}}}}}";
+comments(first:100){totalCount nodes{author{login} body createdAt url diffHunk pullRequestReview{id}}}}}\
+closingIssuesReferences(first:20){nodes{number title state url repository{nameWithOwner}}}}}}";
 
-/// A pull request's comments, reviews and line comments, read-only.
+/// A pull request's comments, reviews and line comments, and the issues it closes; read-only.
 pub fn discussion(dir: &Path, web_url: Option<&str>, number: u32) -> Result<PrDiscussion> {
     let Some(slug) = web_url.and_then(repo_slug) else {
         bail!(tr!("这个项目没有 GitHub 远程仓库", "This project has no GitHub remote"));
@@ -409,7 +410,20 @@ pub fn parse_discussion(v: &Value) -> Option<PrDiscussion> {
             comments,
         });
     }
-    Some(PrDiscussion { posts, threads: out_threads, truncated })
+    let closes = nodes(pr, "closingIssuesReferences")
+        .0
+        .iter()
+        .filter_map(|i| {
+            Some(LinkedIssue {
+                number: line_no(i, "number")?,
+                title: s(i, "title").to_string(),
+                state: if s(i, "state") == "CLOSED" { "closed" } else { "open" },
+                url: s(i, "url").to_string(),
+                repo: i.get("repository").map(|r| s(r, "nameWithOwner").to_string()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    Some(PrDiscussion { posts, threads: out_threads, closes, truncated })
 }
 
 // ---------- parsing ----------
@@ -483,6 +497,28 @@ pub fn parse_pr(v: &Value) -> Option<PullRequest> {
             .filter(|n| !n.is_empty())
             .collect(),
         assignees: logins(v.get("assignees")),
+        // Only an open one can merge; a merged or closed one keeps whatever GitHub last said.
+        merge_state: if s(v, "state") != "OPEN" {
+            None
+        } else {
+            match s(v, "mergeStateStatus") {
+                "CLEAN" | "HAS_HOOKS" => Some("clean"),
+                "BEHIND" => Some("behind"),
+                "BLOCKED" => Some("blocked"),
+                "DIRTY" => Some("dirty"),
+                "UNSTABLE" => Some("unstable"),
+                "DRAFT" => Some("draft"),
+                _ => None,
+            }
+        },
+        auto_merge: v.get("autoMergeRequest").filter(|a| a.is_object()).map(|a| AutoMerge {
+            method: match s(a, "mergeMethod") {
+                "SQUASH" => "squash",
+                "REBASE" => "rebase",
+                _ => "merge",
+            },
+            by: login(a, "enabledBy"),
+        }),
     })
 }
 
@@ -692,6 +728,21 @@ mod tests {
         assert!(parse_pr(&bad).is_none(), "an oid that isn't hex never reaches git");
         assert_eq!(parse_list(&format!("[{v}, {bad}]")).unwrap().len(), 1);
         assert!(parse_list("not json").is_none());
+        assert_eq!((pr.merge_state, pr.auto_merge.as_ref()), (None, None), "a merged one has no merge state");
+    }
+
+    #[test]
+    fn reads_whether_an_open_one_can_merge() {
+        let open = |state: &str, auto: Value| {
+            let v = json!({"number": 7, "title": "t", "state": "OPEN", "headRefOid": HEAD, "baseRefOid": BASE, "mergeStateStatus": state, "autoMergeRequest": auto});
+            parse_pr(&v).unwrap()
+        };
+        let pr = open("BEHIND", json!({"mergeMethod": "SQUASH", "enabledBy": {"login": "linjiejim"}, "enabledAt": "2026-12-18T01:00:00Z"}));
+        assert_eq!(pr.merge_state, Some("behind"));
+        assert_eq!(pr.auto_merge, Some(AutoMerge { method: "squash", by: Some("linjiejim".into()) }));
+        assert_eq!(open("HAS_HOOKS", Value::Null).merge_state, Some("clean"));
+        assert_eq!(open("BLOCKED", Value::Null).auto_merge, None);
+        assert_eq!(open("UNKNOWN", Value::Null).merge_state, None, "GitHub hasn't worked it out yet");
     }
 
     #[test]
@@ -803,9 +854,14 @@ mod tests {
                     {"author": {"login": "b"}, "body": "why?", "createdAt": "2026-11-08T04:29:00Z", "url": "t1", "diffHunk": "@@ -1 +1 @@\n-x\n+y", "pullRequestReview": {"id": "R1"}},
                     {"author": {"login": "a"}, "body": "because", "createdAt": "2026-11-08T04:40:00Z", "url": "t2", "diffHunk": "", "pullRequestReview": {"id": "R3"}}
                  ]}}
+            ]},
+            "closingIssuesReferences": {"nodes": [
+                {"number": 46, "title": "Open the message from a run", "state": "CLOSED", "url": "https://github.com/o/r/issues/46", "repository": {"nameWithOwner": "o/r"}},
+                {"number": 3, "title": "Elsewhere", "state": "OPEN", "url": "https://github.com/o/other/issues/3", "repository": {"nameWithOwner": "o/other"}}
             ]}
         }}}});
         let d = parse_discussion(&v).unwrap();
+        assert_eq!(d.closes.iter().map(|i| (i.number, i.state, i.repo.as_str())).collect::<Vec<_>>(), [(46, "closed", "o/r"), (3, "open", "o/other")]);
         let bodies: Vec<&str> = d.posts.iter().map(|p| p.body.as_str()).collect();
         assert_eq!(bodies, ["first", "", "later"], "in time order, hidden and pending ones left out");
         assert_eq!((d.posts[0].author.as_str(), d.posts[1].kind, d.posts[1].state, d.posts[1].id.as_deref()), ("ghost", "review", Some("changesRequested"), Some("R1")));
