@@ -90,7 +90,7 @@ export function FacetFilter({
               {hiddenSet.length > 0 && <span className="tabular">{hiddenSet.length}</span>}
             </button>
           </PopoverTrigger>
-          <PopoverContent className="max-h-[min(480px,70dvh)] overflow-y-auto p-1">
+          <PopoverContent aria-label={s().filters} className="max-h-[min(480px,70dvh,var(--radix-popover-content-available-height))] p-1">
             {overflow.map((f) => (
               <div key={f.key} className="py-1">
                 <div className="px-2 pb-0.5 pt-1 text-caption text-faint-foreground">{f.label}</div>
@@ -141,7 +141,7 @@ export function FacetChip({ facet, values, onChange }: { facet: Facet; values: s
             {active ? <span className="truncate">：{summary(facet, values)}</span> : <ChevronDown className="size-3.5" />}
           </button>
         </PopoverTrigger>
-        <PopoverContent className="max-h-80 w-56 overflow-y-auto p-1">
+        <PopoverContent aria-label={facet.label} className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-56 p-1">
           <OptionList facet={facet} values={values} onChange={onChange} onPicked={() => setOpen(false)} />
         </PopoverContent>
       </Popover>

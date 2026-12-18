@@ -18,8 +18,9 @@ export function CopyButton({
   iconOnly,
   variant,
   size,
+  onClick,
   ...props
-}: Omit<ButtonProps, "children" | "onClick" | "value" | "size" | "asChild"> & {
+}: Omit<ButtonProps, "children" | "value" | "size" | "asChild"> & {
   value: string
   /** What the button says before copying; defaults to 「复制」. */
   label?: string
@@ -44,7 +45,10 @@ export function CopyButton({
       variant={variant ?? (iconOnly ? "ghost" : "secondary")}
       size={size ?? (iconOnly ? "icon-sm" : "sm")}
       aria-label={iconOnly ? name : undefined}
-      onClick={async () => {
+      // A Radix asChild trigger passes its own click handler, even without a user handler.
+      onClick={async (e) => {
+        onClick?.(e)
+        if (e.defaultPrevented) return
         try {
           await navigator.clipboard.writeText(value)
           answer("copied")

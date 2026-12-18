@@ -1,6 +1,6 @@
 # 设计
 
-基于 jim-uiux 1.11.0（https://design.linjiejim.com）。本文只记录和默认值不同的地方。
+基于 jim-uiux 1.11.0（https://design.linjiejim.com）。已安装的弹层相关组件同步到 jim-uiux 1.12.1，保留浮层的挂载容器和 WebKit 下弹框的排版居中。本文只记录和默认值不同的地方。
 
 ## 旋钮
 

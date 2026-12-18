@@ -16,15 +16,29 @@ export const PopoverClose = PopoverPrimitive.Close
 export const PopoverAnchor = PopoverPrimitive.Anchor
 
 /** Small, non-blocking panel anchored to its trigger: filters, pickers, quick edits. */
-export function PopoverContent({ className, align = "start", sideOffset = 4, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+export function PopoverContent({ className, align = "start", sideOffset = 4, onOpenAutoFocus, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
     <PopoverPrimitive.Portal container={usePortalContainer()}>
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
         collisionPadding={8}
+        onOpenAutoFocus={(e) => {
+          onOpenAutoFocus?.(e)
+          if (e.defaultPrevented) return
+          // Radix focuses with preventScroll. Reveal a first control below a long introduction
+          // once placement has constrained the panel, without scrolling the page behind it.
+          const panel = e.currentTarget as HTMLElement
+          requestAnimationFrame(() => {
+            const active = panel.ownerDocument.activeElement
+            if (active && panel.contains(active) && panel.scrollHeight > panel.clientHeight) {
+              active.scrollIntoView({ block: "nearest", inline: "nearest" })
+            }
+          })
+        }}
         className={cn(
           "z-(--z-overlay) w-72 rounded-lg bg-popover p-3 text-body shadow-popover outline-none",
+          "max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain wrap-anywhere",
           "data-[state=open]:animate-drop-in data-[state=closed]:animate-drop-out",
           className,
         )}
