@@ -439,6 +439,17 @@ pub struct Issue {
     pub url: String,
 }
 
+/// An issue's or a pull request's state after closing or reopening it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemState {
+    /// `open` | `closed` (and `merged` for a pull request)
+    pub state: &'static str,
+    /// An issue's, as in `Issue`.
+    pub state_reason: Option<&'static str>,
+    pub closed_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Issues {

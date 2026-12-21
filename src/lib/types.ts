@@ -337,6 +337,16 @@ export interface Issue {
   url: string
 }
 
+/** An issue's or a pull request's state after closing or reopening it. */
+export interface ItemState {
+  state: "open" | "closed" | "merged"
+  stateReason: Issue["stateReason"]
+  closedAt: number | null
+}
+
+/** What the user asks of an issue or a pull request: closing an issue as completed (a pull request without merging), as not planned, or reopening. */
+export type StateChange = "close" | "closeNotPlanned" | "reopen"
+
 export interface Issues {
   state: GhListState | "disabled"
   message: string | null

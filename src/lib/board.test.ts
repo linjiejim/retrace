@@ -12,6 +12,8 @@ import {
   groupRuns,
   issueTask,
   labelChanges,
+  stateChanges,
+  undoChange,
   labelFacets,
   labelScheme,
   ME,
@@ -235,6 +237,24 @@ describe("label picker", () => {
   it("sends only what changed", () => {
     expect(labelChanges(["P1", "area:api"], ["area:api", "P2", "doing"])).toEqual({ add: ["P2", "doing"], remove: ["P1"] })
     expect(labelChanges(["a"], ["a"])).toEqual({ add: [], remove: [] })
+  })
+})
+
+describe("closing and reopening", () => {
+  it("offers what the state allows", () => {
+    expect(stateChanges(false, "open")).toEqual(["close", "closeNotPlanned"])
+    expect(stateChanges(true, "open")).toEqual(["close"])
+    expect(stateChanges(false, "closed")).toEqual(["reopen"])
+    expect(stateChanges(true, "closed")).toEqual(["reopen"])
+    expect(stateChanges(true, "merged")).toEqual([])
+  })
+  it("undoes to where it was", () => {
+    expect(undoChange("close", { stateReason: "reopened" })).toBe("reopen")
+    expect(undoChange("closeNotPlanned", {})).toBe("reopen")
+    expect(undoChange("reopen", { stateReason: "notPlanned" })).toBe("closeNotPlanned")
+    expect(undoChange("reopen", { stateReason: "duplicate" })).toBe("closeNotPlanned")
+    expect(undoChange("reopen", { stateReason: "completed" })).toBe("close")
+    expect(undoChange("reopen", {})).toBe("close")
   })
 })
 

@@ -5,7 +5,7 @@ import { dateTime, shortHash } from "./display"
 import { checkTally } from "./github"
 import { t } from "./i18n"
 import type { GitHubView } from "./store"
-import type { Issue, IssueDetail, JobLog, Label, PullRequest, RunDetail, WorkflowRun } from "./types"
+import type { Issue, IssueDetail, JobLog, Label, PullRequest, RunDetail, StateChange, WorkflowRun } from "./types"
 
 /** Selected values per facet key; empty or missing = not set (the kit's FacetValue). */
 export type Facets = Record<string, string[] | undefined>
@@ -153,6 +153,23 @@ export function togglePick(picked: string[], name: string): string[] {
 /** What the picker sends to GitHub: the labels to add and to remove, from what the item had. */
 export function labelChanges(before: string[], picked: string[]): { add: string[]; remove: string[] } {
   return { add: picked.filter((n) => !before.includes(n)), remove: before.filter((n) => !picked.includes(n)) }
+}
+
+/**
+ * What can be done to an issue's or a pull request's state from where it is: an open issue closed
+ * as completed or as not planned, an open pull request closed, a closed one of either reopened. A
+ * merged pull request stays as it is.
+ */
+export function stateChanges(pr: boolean, state: "open" | "closed" | "merged"): StateChange[] {
+  if (state === "merged") return []
+  if (state === "closed") return ["reopen"]
+  return pr ? ["close"] : ["close", "closeNotPlanned"]
+}
+
+/** The change that takes it back: reopening a closed one, or closing it again for the reason it had. */
+export function undoChange(change: StateChange, before: { stateReason?: string | null }): StateChange {
+  if (change !== "reopen") return "reopen"
+  return before.stateReason === "notPlanned" || before.stateReason === "duplicate" ? "closeNotPlanned" : "close"
 }
 
 /**

@@ -72,6 +72,7 @@ import { Fit, useFitLevel } from "@/hooks/use-fit-level"
 import { inRepo, repoOf } from "@/lib/github"
 import type { TaskThing } from "@/lib/context"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
+import { StateButton, StateMenuItems, type Stateful } from "./StateActions"
 import { TaskActions } from "./TaskActions"
 import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
 import { LabelGroupsDialog, ViewMenu } from "./ViewMenu"
@@ -143,11 +144,11 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
             : it.label
         return (
           <SectionTab key={it.id} id={it.id} on={it.id === section} name={name} shortcut={it.key} icon={it.icon} label={it.label}>
-            {fit < 2 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
+            {fit < 1 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
             {failing && (
               <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
                 <CircleX className="size-3.5" />
-                {fit < 2 && red.length}
+                {fit < 1 && red.length}
               </span>
             )}
           </SectionTab>
@@ -167,7 +168,7 @@ function HostTab({ section: h, project, on, shortcut }: { section: ExtSection; p
   const name = count ? [`${h.label} ${count.n}`, count.hint].filter(Boolean).join(" · ") : h.label
   return (
     <SectionTab id={h.id} on={on} name={name} shortcut={shortcut} icon={h.icon} label={h.label}>
-      {fit < 2 && count && <span className={cn("tabular font-normal", count.alert ? "text-warning" : "text-faint-foreground")}>{count.n}</span>}
+      {fit < 1 && count && <span className={cn("tabular font-normal", count.alert ? "text-warning" : "text-faint-foreground")}>{count.n}</span>}
     </SectionTab>
   )
 }
@@ -205,7 +206,7 @@ function SectionTab({
         )}
       >
         <Icon className="size-4 shrink-0" />
-        {fit < 1 && <span>{label}</span>}
+        {fit < 2 && <span>{label}</span>}
         {children}
       </button>
     </Tooltip>
@@ -250,6 +251,12 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
 const SECTION_KEY: Record<GhSection, string> = { issues: "issues", prs: "pulls", actions: "runs" }
 const SECTION_PATH: Record<GhSection, string> = { issues: "issues", prs: "pulls", actions: "actions" }
 
+/**
+ * A filter in the title row: 200px, narrowed down to 96px before the sections lose anything (the
+ * row's sections don't shrink, see `FitRow`).
+ */
+export const FILTER_WIDTH = "w-[200px] min-w-24 shrink"
+
 /** The title row's end in a GitHub section: its filter (⌘F), refresh, and the section on GitHub. */
 export function SectionTools({ projectId, webUrl, section }: { projectId: string; webUrl: string; section: GhSection }) {
   const query = useStore(ui, (s) => s.ghQuery)
@@ -261,7 +268,7 @@ export function SectionTools({ projectId, webUrl, section }: { projectId: string
   const placeholder = section === "issues" ? t("Filter issues") : section === "prs" ? t("Filter pull requests") : t("Filter runs")
   return (
     <>
-      <label className="flex h-6 w-[200px] shrink-0 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring @max-[640px]/header:w-[150px] @max-[480px]/header:w-[110px] @max-[380px]/header:w-[80px]">
+      <label className={cn("flex h-6 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring", FILTER_WIDTH)}>
         <Search className="size-3.5 shrink-0" />
         <input
           ref={input}
@@ -519,7 +526,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
               itemKey={(i) => i.number}
               {...fold}
               row={(i, group) => (
-                <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} labeling={labeling} onLabeling={setLabeling}>
+                <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} pr={false} labeling={labeling} onLabeling={setLabeling}>
                   <IssueRow issue={i} labels={rowLabels(i.labels, scheme, hide)} current={issue === i.number} onOpen={open(group, () => pickIssue(i.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
@@ -535,7 +542,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
               itemKey={(p) => p.number}
               {...fold}
               row={(p, group) => (
-                <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} labeling={labeling} onLabeling={setLabeling}>
+                <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} pr labeling={labeling} onLabeling={setLabeling}>
                   <PrRow pr={p} labels={rowLabels(p.labels, scheme, hide)} current={prRow === p.number} tree={treeOf(p)} onOpen={open(group, () => pickPr(p.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
@@ -822,7 +829,7 @@ function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateRe
 }
 
 /**
- * An issue's or a pull request's row with its menu (标签…, 在 GitHub 打开), and the label picker
+ * An issue's or a pull request's row with its menu (标签…, 在 GitHub 打开, 关闭 / 重新打开), and the label picker
  * that L or the menu opens under it.
  */
 function LabeledRow({
@@ -830,6 +837,7 @@ function LabeledRow({
   row,
   group,
   item,
+  pr,
   labeling,
   onLabeling,
   children,
@@ -838,7 +846,9 @@ function LabeledRow({
   row: string
   /** The group the row is under, when the list is grouped (an item can be in several). */
   group: string | null
-  item: { number: number; labels: Label[]; url: string }
+  item: Stateful & { labels: Label[]; url: string }
+  /** A pull request's row, else an issue's. */
+  pr: boolean
   labeling: { n: number; group: string | null } | null
   onLabeling: (n: number | null, group: string | null) => void
   children: React.ReactElement
@@ -874,6 +884,7 @@ function LabeledRow({
           <ExternalLink />
           {t("Open on GitHub")}
         </ContextMenuItem>
+        <StateMenuItems projectId={projectId} pr={pr} item={item} />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -1100,6 +1111,7 @@ function IssueFacts({ projectId, issue: i }: { projectId: string; issue: Issue }
                 {t("Opened by {author}", { author: i.author })}
                 {i.createdAt ? ` · ${dateTime(i.createdAt)}` : ""}
               </span>
+              <StateButton projectId={projectId} pr={false} item={i} className="-my-1" />
             </span>
           ),
         },

@@ -7,11 +7,11 @@ import { t } from "./i18n"
 import { defaultFocusLayout, defaultLayout } from "./layout"
 import { queryClient } from "./query"
 import { isGhSection, prefs, selectionKey, ui, type Section, type Selection } from "./store"
-import { labelChanges, readBoard, type Board } from "./board"
+import { labelChanges, readBoard, undoChange, type Board } from "./board"
 import type { ExtCommand, ExtProjectRef, ExtSection } from "@/ext"
 import { activateWorkspace, extSection, shell } from "./extensions"
 import { repoOf } from "./github"
-import type { IssueDetail, Issues, Label, Overview, Project, PullRequest, PullRequests } from "./types"
+import type { IssueDetail, Issues, ItemState, Label, Overview, Project, PullRequest, PullRequests, StateChange } from "./types"
 import { checkForUpdates } from "./updater"
 import { zoomIn, zoomOut, zoomReset } from "./zoom"
 import { boardQuery, branchKey, invalidateProject, prKey, summaryQuery, treeKey } from "@/hooks/queries"
@@ -342,6 +342,68 @@ export async function changeLabels(id: string, number: number, before: Label[], 
   }
   // A first read cancelled above went back to waiting with nothing to show: read it now, after the write.
   for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id], predicate: (q) => q.state.data === undefined })
+}
+
+/** The latest close or reopen per item: an older answer arriving later doesn't undo a newer one. */
+const stateWrites = new Map<string, number>()
+
+/** An issue's or a pull request's state, wherever it shows: the lists, its detail, its PR card. */
+function showState(id: string, number: number, pr: boolean, s: ItemState) {
+  const patch = pr ? { state: s.state, closedAt: s.closedAt } : { state: s.state, stateReason: s.stateReason, closedAt: s.closedAt }
+  const item = <T extends { number: number }>(x: T): T => (x.number === number ? { ...x, ...patch } : x)
+  const list = <T extends { items: { number: number }[] }>(d: T | undefined) => (d && d.items.some((x) => x.number === number) ? { ...d, items: d.items.map(item) } : d)
+  if (pr) {
+    queryClient.setQueriesData<PullRequests>({ queryKey: ["pulls", id] }, list)
+    queryClient.setQueryData<PullRequest>(["pull", id, number], (d) => (d ? item(d) : d))
+  } else {
+    queryClient.setQueriesData<Issues>({ queryKey: ["issues", id] }, list)
+    queryClient.setQueryData<IssueDetail>(["issue", id, number], (d) => (d ? { ...d, issue: item(d.issue) } : d))
+  }
+}
+
+function stateDone(pr: boolean, change: StateChange, n: number) {
+  if (change === "reopen") return pr ? t("Reopened PR #{n}", { n }) : t("Reopened issue #{n}", { n })
+  if (pr) return t("Closed PR #{n}", { n })
+  return change === "closeNotPlanned" ? t("Closed issue #{n} as not planned", { n }) : t("Closed issue #{n}", { n })
+}
+
+/**
+ * Closes or reopens an issue (`pr` false) or a pull request on GitHub, from its row's menu or its
+ * detail. It shows at once, with Undo; when GitHub says no it goes back. Then the lists are read
+ * again, so a closed one leaves the open list. `undoable` false: this is the Undo, no toast of its own.
+ */
+export async function changeState(
+  id: string,
+  pr: boolean,
+  before: { number: number; state: ItemState["state"]; stateReason?: ItemState["stateReason"]; closedAt: number | null },
+  change: StateChange,
+  undoable = true,
+) {
+  const n = before.number
+  const key = `${id}#${pr ? "p" : "i"}${n}`
+  const seq = (stateWrites.get(key) ?? 0) + 1
+  stateWrites.set(key, seq)
+  const latest = () => stateWrites.get(key) === seq
+  const was: ItemState = { state: before.state, stateReason: before.stateReason ?? null, closedAt: before.closedAt }
+  // A read already on its way would put the old state back over the new one.
+  await Promise.all(LABEL_KEYS.map((k) => queryClient.cancelQueries({ queryKey: [k, id] })))
+  const closing = change !== "reopen"
+  showState(id, n, pr, {
+    state: closing ? "closed" : "open",
+    stateReason: pr ? null : !closing ? "reopened" : change === "closeNotPlanned" ? "notPlanned" : "completed",
+    closedAt: closing ? Math.floor(Date.now() / 1000) : null,
+  })
+  try {
+    const now = await api.setState(id, n, pr, change)
+    if (!latest()) return
+    showState(id, n, pr, now)
+    if (undoable) notify.undo(stateDone(pr, change, n), () => void changeState(id, pr, { number: n, ...now }, undoChange(change, was), false))
+  } catch (e) {
+    notify.error(message(e))
+    if (latest()) showState(id, n, pr, was)
+  }
+  // Read again: the open and closed lists and their counts, an issue's linked pull requests.
+  if (latest()) for (const k of LABEL_KEYS) queryClient.invalidateQueries({ queryKey: [k, id] })
 }
 
 export async function addPaths(paths: string[]) {

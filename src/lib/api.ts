@@ -17,7 +17,9 @@ import type {
   IssueDetail,
   Issues,
   JobLog,
+  ItemState,
   Label,
+  StateChange,
   Overview,
   PatchText,
   PrDiscussion,
@@ -141,8 +143,10 @@ export const api = {
   issue: (id: string, number: number) => call<IssueDetail>("issue", { id, number }),
   /** The repository's labels, for the label picker. */
   repoLabels: (id: string) => call<Label[]>("repoLabels", { id }),
-  /** Adds and removes an issue's or a pull request's labels on GitHub, the one write there; its labels afterwards. */
+  /** Adds and removes an issue's or a pull request's labels on GitHub; its labels afterwards. */
   setLabels: (id: string, number: number, add: string[], remove: string[]) => call<Label[]>("setLabels", { id, number, add, remove }),
+  /** Closes or reopens an issue (`pr` false) or a pull request on GitHub; its state afterwards. */
+  setState: (id: string, number: number, pr: boolean, change: StateChange) => call<ItemState>("setState", { id, number, pr, change }),
   /** The latest 100 workflow runs. */
   workflowRuns: (id: string) => call<WorkflowRuns>("workflowRuns", { id }),
   workflowRun: (id: string, run: number) => call<RunDetail>("workflowRun", { id, run }),
