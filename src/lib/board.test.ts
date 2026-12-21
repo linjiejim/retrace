@@ -12,6 +12,7 @@ import {
   groupRuns,
   issueTask,
   labelChanges,
+  numberIn,
   stateChanges,
   undoChange,
   labelFacets,
@@ -237,6 +238,24 @@ describe("label picker", () => {
   it("sends only what changed", () => {
     expect(labelChanges(["P1", "area:api"], ["area:api", "P2", "doing"])).toEqual({ add: ["P2", "doing"], remove: ["P1"] })
     expect(labelChanges(["a"], ["a"])).toEqual({ add: [], remove: [] })
+  })
+})
+
+describe("filtering by number", () => {
+  const issue = (number: number, title: string) => ({ number, title, state: "open", stateReason: null, author: "a", assignees: [], labels: [], milestone: null, comments: 0, linkedPrs: [], createdAt: null, updatedAt: null, closedAt: null, url: "" }) as Issue
+  const items = [issue(12, "fix login"), issue(120, "v12 release"), issue(312, "other")]
+  const shown = (q: string) => filterIssues(items, q, {}, null).map((i) => i.number)
+  it("matches #N exactly", () => {
+    expect(shown("#12")).toEqual([12])
+    expect(shown("#1")).toEqual([])
+  })
+  it("matches a bare number as the number or in the text", () => {
+    expect(shown("12")).toEqual([12, 120])
+    expect(shown("312")).toEqual([312])
+    expect(shown("12 login")).toEqual([12])
+  })
+  it("knows a filter that is only a number", () => {
+    expect([numberIn("#12"), numberIn(" 7 "), numberIn("12 x"), numberIn("abc")]).toEqual([12, 7, null, null])
   })
 })
 

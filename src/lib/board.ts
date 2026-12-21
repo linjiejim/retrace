@@ -187,11 +187,25 @@ function labelsMatch(labels: Label[], facets: Facets, scheme: LabelScheme): bool
 
 const one = (facets: Facets, key: string) => facets[key]?.[0]
 
-const matches = (q: string, ...parts: (string | number | null | undefined)[]) => {
+/**
+ * Every word of the filter is found. A number is the item's own, exactly: `#12` only #12, a bare
+ * `12` #12 or a 12 in its text (never #120 or #312).
+ */
+const matches = (q: string, number: number, ...parts: (string | number | null | undefined)[]) => {
   const query = q.trim().toLowerCase()
   if (!query) return true
   const hay = parts.filter((p) => p !== null && p !== undefined).join(" ").toLowerCase()
-  return query.split(/\s+/).every((w) => hay.includes(w))
+  return query.split(/\s+/).every((w) => {
+    const n = /^#?(\d+)$/.exec(w)
+    if (n && Number(n[1]) === number) return true
+    return !w.startsWith("#") || !n ? hay.includes(w) : false
+  })
+}
+
+/** The filter is just a number (`12` or `#12`): the item it names. */
+export function numberIn(q: string): number | null {
+  const n = /^#?(\d+)$/.exec(q.trim())
+  return n ? Number(n[1]) : null
 }
 
 /** A person facet's value against a login: `@me` is the viewer. */
@@ -208,7 +222,7 @@ export function filterIssues(items: Issue[], q: string, facets: Facets, viewer: 
   const linked = one(facets, "linked")
   return items.filter(
     (i) =>
-      matches(q, `#${i.number}`, i.title, i.author, i.milestone, ...i.labels.map((l) => l.name), ...i.assignees) &&
+      matches(q, i.number, i.title, i.author, i.milestone, ...i.labels.map((l) => l.name), ...i.assignees) &&
       labelsMatch(i.labels, facets, scheme) &&
       (!assignee || (assignee === NOBODY ? i.assignees.length === 0 : i.assignees.some((a) => isPerson(assignee, a, viewer)))) &&
       (!author || isPerson(author, i.author, viewer)) &&
@@ -233,7 +247,7 @@ export function filterPrs(items: PullRequest[], q: string, facets: Facets, viewe
   const author = one(facets, "author")
   return items.filter(
     (p) =>
-      matches(q, `#${p.number}`, p.title, p.author, p.headRefName, ...p.labels.map((l) => l.name)) &&
+      matches(q, p.number, p.title, p.author, p.headRefName, ...p.labels.map((l) => l.name)) &&
       labelsMatch(p.labels, facets, scheme) &&
       (!author || isPerson(author, p.author, viewer)) &&
       (!ci || ciState(p) === ci) &&
@@ -263,7 +277,7 @@ export function filterRuns(items: WorkflowRun[], q: string, facets: Facets, view
   const actor = one(facets, "actor")
   return items.filter(
     (r) =>
-      matches(q, `#${r.number}`, r.title, r.workflow, r.branch, r.event, r.actor, r.sha.slice(0, 12)) &&
+      matches(q, r.number, r.title, r.workflow, r.branch, r.event, r.actor, r.sha.slice(0, 12)) &&
       (!result || runResult(r) === result) &&
       (!workflows?.length || workflows.includes(r.workflow)) &&
       (!branch || r.branch === branch) &&
@@ -501,7 +515,7 @@ export interface Board {
 export const EMPTY_BOARD: Board = { labelGroups: {}, views: [] }
 
 const SECTIONS: GhSection[] = ["issues", "prs", "actions"]
-const STATES: Record<GhSection, string[]> = { issues: ["open", "closed"], prs: ["open", "merged", "closed"], actions: [""] }
+const STATES: Record<GhSection, string[]> = { issues: ["open", "closed", "all"], prs: ["open", "merged", "closed", "all"], actions: [""] }
 
 /** Built-in views start with @: they're in every project, and can't be changed or deleted. */
 export const ALL_VIEW = "@all"

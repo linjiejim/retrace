@@ -24,6 +24,7 @@ import {
   labelScheme,
   ME,
   NOBODY,
+  numberIn,
   prGroupings,
   rowLabels,
   runGroupings,
@@ -227,6 +228,7 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
         options={[
           { value: "open", label: t("Open") },
           { value: "closed", label: t("Closed") },
+          { value: "all", label: t("All") },
         ]}
       />
     )
@@ -242,6 +244,7 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
           { value: "open", label: t("Open") },
           { value: "merged", label: t("Merged") },
           { value: "closed", label: t("Closed") },
+          { value: "all", label: t("All") },
         ]}
       />
     )
@@ -252,10 +255,10 @@ const SECTION_KEY: Record<GhSection, string> = { issues: "issues", prs: "pulls",
 const SECTION_PATH: Record<GhSection, string> = { issues: "issues", prs: "pulls", actions: "actions" }
 
 /**
- * A filter in the title row: 200px, narrowed down to 96px before the sections lose anything (the
+ * A filter in the title row: 200px, narrowed down to 80px before the sections lose anything (the
  * row's sections don't shrink, see `FitRow`).
  */
-export const FILTER_WIDTH = "w-[200px] min-w-24 shrink"
+export const FILTER_WIDTH = "w-[200px] min-w-20 shrink"
 
 /** The title row's end in a GitHub section: its filter (⌘F), refresh, and the section on GitHub. */
 export function SectionTools({ projectId, webUrl, section }: { projectId: string; webUrl: string; section: GhSection }) {
@@ -373,6 +376,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
     setFacets({})
   }
   const filtering = !!query.trim() || facetCount(facets) > 0
+  const asked = numberIn(query)
 
   // ---- views ----
   const pick = (v: SavedView) => {
@@ -519,7 +523,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
       {/* Grouped: a row scrolled to stops under its group's header, not behind it. */}
       <div ref={box} className={cn("min-h-0 flex-1 overflow-y-auto p-1", shape.group && "scroll-pt-7")}>
         {section === "issues" && (
-          <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear}>
+          <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear} jump={asked !== null && !issueItems.some((i) => i.number === asked) ? { n: asked, go: () => pickIssue(asked) } : null}>
             <Grouped
               groups={issueGroups}
               items={issueList}
@@ -531,11 +535,11 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
                 </LabeledRow>
               )}
             />
-            {issues.data && issues.data.total > issues.data.items.length && <More shown={issues.data.items.length} total={issues.data.total} url={`${webUrl}/issues?q=${encodeURIComponent(`is:issue is:${view.issueState}`)}`} />}
+            {issues.data && issues.data.total > issues.data.items.length && <More shown={issues.data.items.length} total={issues.data.total} url={`${webUrl}/issues?q=${encodeURIComponent(view.issueState === "all" ? "is:issue" : `is:issue is:${view.issueState}`)}`} />}
           </ListState>
         )}
         {section === "prs" && (
-          <ListState q={prs} data={prs.data} noun="prs" filtering={filtering} shown={prList.length} onClear={clear}>
+          <ListState q={prs} data={prs.data} noun="prs" filtering={filtering} shown={prList.length} onClear={clear} jump={asked !== null && !prItems.some((p) => p.number === asked) ? { n: asked, go: () => pickPr(asked) } : null}>
             <Grouped
               groups={prGroups}
               items={prList}
@@ -547,7 +551,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
                 </LabeledRow>
               )}
             />
-            {view.prState !== "open" && prs.data?.state === "ok" && <More shown={prs.data.items.length} total={null} url={`${webUrl}/pulls?q=${encodeURIComponent(view.prState === "closed" ? "is:pr is:closed is:unmerged" : "is:pr is:merged")}`} />}
+            {view.prState !== "open" && prs.data?.state === "ok" && <More shown={prs.data.items.length} total={null} url={`${webUrl}/pulls?q=${encodeURIComponent(view.prState === "closed" ? "is:pr is:closed is:unmerged" : view.prState === "all" ? "is:pr" : "is:pr is:merged")}`} />}
           </ListState>
         )}
         {section === "actions" && (
@@ -744,6 +748,7 @@ function ListState({
   filtering,
   shown,
   onClear,
+  jump,
   children,
 }: {
   q: { isError: boolean; error: unknown; refetch: () => unknown; isFetching: boolean }
@@ -752,6 +757,8 @@ function ListState({
   filtering: boolean
   shown: number
   onClear: () => void
+  /** The filter is a number the list doesn't hold (older, or in another state): open it by its number. */
+  jump?: { n: number; go: () => void } | null
   children: React.ReactNode
 }) {
   const slow = useDelayedFlag(!data && !q.isError)
@@ -765,6 +772,24 @@ function ListState({
   if (data.state === "noAuth") return <Setup text={t("Log in to the GitHub CLI in a terminal, then try again:")} command="gh auth login" onRetry={retry} busy={q.isFetching} />
   if (data.state === "disabled") return <StateView size="sm" kind="empty" icon={<CircleSlash />} title={t("Issues are turned off for this repository")} />
   if (data.state !== "ok") return <StateView size="sm" kind="error" description={data.message ?? undefined} onRetry={retry} />
+  if (jump && shown === 0)
+    return (
+      <StateView
+        size="sm"
+        kind="no-match"
+        description={t("#{n} isn't in this list.", { n: jump.n })}
+        action={
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={jump.go}>
+              {t("Open #{n}", { n: jump.n })}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClear}>
+              {t("Clear filters")}
+            </Button>
+          </div>
+        }
+      />
+    )
   if (data.items.length === 0) {
     const title = noun === "issues" ? t("No issues here") : noun === "prs" ? t("No pull requests here") : t("No workflow runs yet")
     return <StateView size="sm" kind="empty" title={title} />

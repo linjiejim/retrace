@@ -42,7 +42,8 @@ import type {
 } from "./types"
 import { t } from "./i18n"
 
-export type PrState = "open" | "merged" | "closed"
+export type PrState = "open" | "merged" | "closed" | "all"
+export type IssueState = "open" | "closed" | "all"
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
@@ -139,7 +140,7 @@ export const api = {
   /** Who "me" is: the login gh uses on the project's host. */
   githubViewer: (id: string) => call<string | null>("githubViewer", { id }),
   /** The latest 100 issues in one state, most recently updated first. */
-  issues: (id: string, state: "open" | "closed") => call<Issues>("issues", { id, state }),
+  issues: (id: string, state: IssueState) => call<Issues>("issues", { id, state }),
   issue: (id: string, number: number) => call<IssueDetail>("issue", { id, number }),
   /** The repository's labels, for the label picker. */
   repoLabels: (id: string) => call<Label[]>("repoLabels", { id }),

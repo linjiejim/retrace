@@ -83,11 +83,15 @@ fn without_linked(f: &Failure) -> bool {
     matches!(f, Failure::Other(m) if m.contains("closedByPullRequestsReferences"))
 }
 
-/// Open or closed issues, the most recently updated first. Never an error: the state says what went wrong.
+/// Open, closed or all (`all`) issues, the most recently updated first. Never an error: the state says what went wrong.
 pub fn issues(dir: &Path, web_url: Option<&str>, which: &str) -> Issues {
     let fail = |state, message| Issues { state, message, items: vec![], total: 0 };
     let Some(r) = repo(web_url) else { return fail("noGithub", None) };
-    let states = if which == "closed" { "CLOSED" } else { "OPEN" };
+    let states = match which {
+        "closed" => "CLOSED",
+        "all" => "OPEN,CLOSED",
+        _ => "OPEN",
+    };
     let query = |linked: bool| {
         format!(
             "query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{hasIssuesEnabled \

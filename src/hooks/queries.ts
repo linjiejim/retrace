@@ -158,7 +158,7 @@ export const useGithubViewer = (id: string | null, enabled: boolean) =>
   useQuery({ queryKey: ["ghViewer", id], queryFn: () => api.githubViewer(id!), enabled: enabled && !!id, staleTime: Infinity, retry: false })
 
 /** Like pull requests, issues and runs go over the network: stale after two minutes, read again on request. */
-export const useIssues = (id: string | null, state: "open" | "closed", enabled: boolean) =>
+export const useIssues = (id: string | null, state: "open" | "closed" | "all", enabled: boolean) =>
   useQuery({ queryKey: ["issues", id, state], queryFn: () => api.issues(id!, state), enabled: enabled && !!id, staleTime: 120_000 })
 
 export const useIssue = (id: string | null, n: number | null) =>

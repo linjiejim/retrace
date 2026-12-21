@@ -358,7 +358,7 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             #[derive(Deserialize)]
             struct A {
                 id: String,
-                /// `open` (the default) | `merged` | `closed`
+                /// `open` (the default) | `merged` | `closed` | `all`
                 state: Option<String>,
             }
             let A { id, state: which } = args(a)?;
@@ -374,7 +374,7 @@ pub fn dispatch(state: &State, cmd: &str, a: Value) -> Result<Value> {
             #[derive(Deserialize)]
             struct A {
                 id: String,
-                /// `open` | `closed`
+                /// `open` | `closed` | `all`
                 state: String,
             }
             let A { id, state: which } = args(a)?;
