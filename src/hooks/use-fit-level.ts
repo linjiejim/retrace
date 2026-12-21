@@ -18,6 +18,13 @@ export const FIT_MAX = 5
 export const SECTIONS_FIT_MAX = 2
 export const Fit = createContext(0)
 
+/**
+ * More in the row than it shows. scrollWidth and clientWidth are each rounded to whole pixels: at a
+ * fractional width (WebKit with the window zoomed, 1016.73px) they can differ by 1 with nothing cut,
+ * which used to drop the sections' names in a header with room to spare. A pixel's slack.
+ */
+export const overflows = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1
+
 /** The level `ref`'s row needs. `content` changing (other tabs, counts) starts again from 0. */
 export function useFitLevel(ref: RefObject<HTMLElement | null>, max: number, content: string) {
   const [level, setLevel] = useState(0)
@@ -30,7 +37,7 @@ export function useFitLevel(ref: RefObject<HTMLElement | null>, max: number, con
       seen.current = content
       if (level > 0) return setLevel(0)
     }
-    if (el.scrollWidth > el.clientWidth && level < max) setLevel(level + 1)
+    if (overflows(el) && level < max) setLevel(level + 1)
   })
   useEffect(() => {
     const el = ref.current
