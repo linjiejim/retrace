@@ -30,7 +30,7 @@ import { notify } from "@/components/ui/toast"
 import { PanelHeader } from "@/components/layout/LayoutView"
 import { ArchiveMenu } from "./ArchiveMenu"
 import { BranchPrBadge } from "./PullRequests"
-import { SectionList, SectionTabs, SectionTools } from "./GitHubViews"
+import { FILTER_WIDTH, SectionList, SectionTabs, SectionTools } from "./GitHubViews"
 import { CommitList } from "./CommitList"
 import { HomeView } from "./HomeView"
 import { Lanes, lanesWidth, ROW_H } from "./Lanes"
@@ -64,7 +64,7 @@ export function GraphPanel() {
           </IconButton>
         )}
         {projectId && ov ? (
-          <FitRow content={`${projectId}|${section}`} max={SECTIONS_FIT_MAX} drag>
+          <FitRow content={`${projectId}|${section}`} max={SECTIONS_FIT_MAX} drag whole>
             <SectionTabs projectId={projectId} overview={ov} section={section} hosts={hosts} />
           </FitRow>
         ) : (
@@ -256,14 +256,16 @@ function TabsBar({ view }: { view: View }) {
 
 /**
  * A row of the graph area's header, simplified step by step until it fits (see `useFitLevel`).
- * `drag`: the row is part of the window's title bar.
+ * `drag`: the row is part of the window's title bar. `whole`: the row never shrinks and is
+ * simplified only when the whole header doesn't fit, so what is after it (the filter) gives way first.
  */
-function FitRow({ content, max, drag, children }: { content: string; max: number; drag?: boolean; children: React.ReactNode }) {
+function FitRow({ content, max, drag, whole, children }: { content: string; max: number; drag?: boolean; whole?: boolean; children: React.ReactNode }) {
   const bar = useRef<HTMLDivElement>(null)
-  const fit = useFitLevel(bar, max, content)
+  const measured = useMemo(() => (whole ? { get current() { return bar.current?.parentElement ?? null } } : bar), [whole])
+  const fit = useFitLevel(measured, max, content)
   return (
     <Fit.Provider value={fit}>
-      <div ref={bar} data-tauri-drag-region={drag || undefined} className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+      <div ref={bar} data-tauri-drag-region={drag || undefined} className={cn("flex h-full items-center gap-0.5 overflow-hidden", whole ? "flex-[1_0_auto]" : "min-w-0 flex-1")}>
         {children}
         <span data-tauri-drag-region={drag || undefined} className="h-full min-w-2 flex-1" />
       </div>
@@ -586,8 +588,8 @@ function GraphTools({ view }: { view: View }) {
   return (
     <>
       <ViewSwitch trunk={view.trunk?.name ?? "main"} />
-      {/* Always open; narrower headers give the sections room first. */}
-      <div className="flex h-6 w-[200px] shrink-0 items-center gap-1 rounded-sm bg-background pl-2 pr-0.5 text-faint-foreground ring-1 ring-border focus-within:ring-ring @max-[640px]/header:w-[150px] @max-[480px]/header:w-[110px] @max-[380px]/header:w-[80px]">
+      {/* Always open; it narrows before the sections lose their names. */}
+      <div className={cn("flex h-6 items-center gap-1 rounded-sm bg-background pl-2 pr-0.5 text-faint-foreground ring-1 ring-border focus-within:ring-ring", FILTER_WIDTH)}>
         <Tooltip content={`${t("Filter commits")}  ⌘F`} side="bottom" delayDuration={700}>
           <label className="flex h-full min-w-0 flex-1 items-center gap-1.5">
             <Search className="size-3.5 shrink-0" />
@@ -614,7 +616,7 @@ function GraphTools({ view }: { view: View }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => prefs.set({ searchBodies: !bodies })}
               className={cn(
-                "inline-flex size-5 shrink-0 items-center justify-center rounded-xs hover:bg-accent hover:text-foreground @max-[380px]/header:hidden",
+                "inline-flex size-5 shrink-0 items-center justify-center rounded-xs hover:bg-accent hover:text-foreground",
                 bodies && "bg-primary-subtle text-primary hover:bg-primary-subtle hover:text-primary",
               )}
             >

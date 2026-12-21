@@ -102,7 +102,8 @@ pub fn repo_slug(web_url: &str) -> Option<String> {
     (parts.len() == 3 && parts.iter().all(|p| ok(p))).then(|| rest.to_string())
 }
 
-/// Pull requests in one state (`open`, `merged` or `closed`), newest first (gh's order). Never an
+/// Pull requests in one state (`open`, `merged` or `closed`) or all of them (`all`, read like the
+/// done ones: without checks), newest first (gh's order). Never an
 /// error: the state says what went wrong.
 pub fn list(dir: &Path, web_url: Option<&str>, which: &str) -> PullRequests {
     let Some(slug) = web_url.and_then(repo_slug) else {
@@ -111,6 +112,7 @@ pub fn list(dir: &Path, web_url: Option<&str>, which: &str) -> PullRequests {
     let (which, fields, limit) = match which {
         "merged" => ("merged", DONE_FIELDS, DONE_LIMIT),
         "closed" => ("closed", DONE_FIELDS, DONE_LIMIT),
+        "all" => ("all", DONE_FIELDS, DONE_LIMIT),
         _ => ("open", FIELDS, LIST_LIMIT),
     };
     let limit = limit.to_string();

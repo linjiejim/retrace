@@ -148,8 +148,8 @@ export interface Prefs {
 
 /** The GitHub sections' filters for one project: states, and facet values (see `lib/board.ts`). */
 export interface GitHubView {
-  issueState: "open" | "closed"
-  prState: "open" | "merged" | "closed"
+  issueState: "open" | "closed" | "all"
+  prState: "open" | "merged" | "closed" | "all"
   issues: Record<string, string[] | undefined>
   prs: Record<string, string[] | undefined>
   actions: Record<string, string[] | undefined>

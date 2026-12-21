@@ -24,6 +24,7 @@ import {
   labelScheme,
   ME,
   NOBODY,
+  numberIn,
   prGroupings,
   rowLabels,
   runGroupings,
@@ -72,6 +73,7 @@ import { Fit, useFitLevel } from "@/hooks/use-fit-level"
 import { inRepo, repoOf } from "@/lib/github"
 import type { TaskThing } from "@/lib/context"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
+import { StateButton, StateMenuItems, type Stateful } from "./StateActions"
 import { TaskActions } from "./TaskActions"
 import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
 import { LabelGroupsDialog, ViewMenu } from "./ViewMenu"
@@ -143,11 +145,11 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
             : it.label
         return (
           <SectionTab key={it.id} id={it.id} on={it.id === section} name={name} shortcut={it.key} icon={it.icon} label={it.label}>
-            {fit < 2 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
+            {fit < 1 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
             {failing && (
               <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
                 <CircleX className="size-3.5" />
-                {fit < 2 && red.length}
+                {fit < 1 && red.length}
               </span>
             )}
           </SectionTab>
@@ -167,7 +169,7 @@ function HostTab({ section: h, project, on, shortcut }: { section: ExtSection; p
   const name = count ? [`${h.label} ${count.n}`, count.hint].filter(Boolean).join(" · ") : h.label
   return (
     <SectionTab id={h.id} on={on} name={name} shortcut={shortcut} icon={h.icon} label={h.label}>
-      {fit < 2 && count && <span className={cn("tabular font-normal", count.alert ? "text-warning" : "text-faint-foreground")}>{count.n}</span>}
+      {fit < 1 && count && <span className={cn("tabular font-normal", count.alert ? "text-warning" : "text-faint-foreground")}>{count.n}</span>}
     </SectionTab>
   )
 }
@@ -205,7 +207,7 @@ function SectionTab({
         )}
       >
         <Icon className="size-4 shrink-0" />
-        {fit < 1 && <span>{label}</span>}
+        {fit < 2 && <span>{label}</span>}
         {children}
       </button>
     </Tooltip>
@@ -226,6 +228,7 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
         options={[
           { value: "open", label: t("Open") },
           { value: "closed", label: t("Closed") },
+          { value: "all", label: t("All") },
         ]}
       />
     )
@@ -241,6 +244,7 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
           { value: "open", label: t("Open") },
           { value: "merged", label: t("Merged") },
           { value: "closed", label: t("Closed") },
+          { value: "all", label: t("All") },
         ]}
       />
     )
@@ -249,6 +253,12 @@ function StateSwitch({ projectId, section }: { projectId: string; section: GhSec
 
 const SECTION_KEY: Record<GhSection, string> = { issues: "issues", prs: "pulls", actions: "runs" }
 const SECTION_PATH: Record<GhSection, string> = { issues: "issues", prs: "pulls", actions: "actions" }
+
+/**
+ * A filter in the title row: 200px, narrowed down to 80px before the sections lose anything (the
+ * row's sections don't shrink, see `FitRow`).
+ */
+export const FILTER_WIDTH = "w-[200px] min-w-20 shrink"
 
 /** The title row's end in a GitHub section: its filter (⌘F), refresh, and the section on GitHub. */
 export function SectionTools({ projectId, webUrl, section }: { projectId: string; webUrl: string; section: GhSection }) {
@@ -261,7 +271,7 @@ export function SectionTools({ projectId, webUrl, section }: { projectId: string
   const placeholder = section === "issues" ? t("Filter issues") : section === "prs" ? t("Filter pull requests") : t("Filter runs")
   return (
     <>
-      <label className="flex h-6 w-[200px] shrink-0 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring @max-[640px]/header:w-[150px] @max-[480px]/header:w-[110px] @max-[380px]/header:w-[80px]">
+      <label className={cn("flex h-6 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring", FILTER_WIDTH)}>
         <Search className="size-3.5 shrink-0" />
         <input
           ref={input}
@@ -366,6 +376,7 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
     setFacets({})
   }
   const filtering = !!query.trim() || facetCount(facets) > 0
+  const asked = numberIn(query)
 
   // ---- views ----
   const pick = (v: SavedView) => {
@@ -512,35 +523,35 @@ export function SectionList({ projectId, overview, section }: { projectId: strin
       {/* Grouped: a row scrolled to stops under its group's header, not behind it. */}
       <div ref={box} className={cn("min-h-0 flex-1 overflow-y-auto p-1", shape.group && "scroll-pt-7")}>
         {section === "issues" && (
-          <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear}>
+          <ListState q={issues} data={issues.data} noun="issues" filtering={filtering} shown={issueList.length} onClear={clear} jump={asked !== null && !issueItems.some((i) => i.number === asked) ? { n: asked, go: () => pickIssue(asked) } : null}>
             <Grouped
               groups={issueGroups}
               items={issueList}
               itemKey={(i) => i.number}
               {...fold}
               row={(i, group) => (
-                <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} labeling={labeling} onLabeling={setLabeling}>
+                <LabeledRow projectId={projectId} row={`i${i.number}`} group={group} item={i} pr={false} labeling={labeling} onLabeling={setLabeling}>
                   <IssueRow issue={i} labels={rowLabels(i.labels, scheme, hide)} current={issue === i.number} onOpen={open(group, () => pickIssue(i.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
             />
-            {issues.data && issues.data.total > issues.data.items.length && <More shown={issues.data.items.length} total={issues.data.total} url={`${webUrl}/issues?q=${encodeURIComponent(`is:issue is:${view.issueState}`)}`} />}
+            {issues.data && issues.data.total > issues.data.items.length && <More shown={issues.data.items.length} total={issues.data.total} url={`${webUrl}/issues?q=${encodeURIComponent(view.issueState === "all" ? "is:issue" : `is:issue is:${view.issueState}`)}`} />}
           </ListState>
         )}
         {section === "prs" && (
-          <ListState q={prs} data={prs.data} noun="prs" filtering={filtering} shown={prList.length} onClear={clear}>
+          <ListState q={prs} data={prs.data} noun="prs" filtering={filtering} shown={prList.length} onClear={clear} jump={asked !== null && !prItems.some((p) => p.number === asked) ? { n: asked, go: () => pickPr(asked) } : null}>
             <Grouped
               groups={prGroups}
               items={prList}
               itemKey={(p) => p.number}
               {...fold}
               row={(p, group) => (
-                <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} labeling={labeling} onLabeling={setLabeling}>
+                <LabeledRow projectId={projectId} row={`p${p.number}`} group={group} item={p} pr labeling={labeling} onLabeling={setLabeling}>
                   <PrRow pr={p} labels={rowLabels(p.labels, scheme, hide)} current={prRow === p.number} tree={treeOf(p)} onOpen={open(group, () => pickPr(p.number))} data-group={group ?? undefined} />
                 </LabeledRow>
               )}
             />
-            {view.prState !== "open" && prs.data?.state === "ok" && <More shown={prs.data.items.length} total={null} url={`${webUrl}/pulls?q=${encodeURIComponent(view.prState === "closed" ? "is:pr is:closed is:unmerged" : "is:pr is:merged")}`} />}
+            {view.prState !== "open" && prs.data?.state === "ok" && <More shown={prs.data.items.length} total={null} url={`${webUrl}/pulls?q=${encodeURIComponent(view.prState === "closed" ? "is:pr is:closed is:unmerged" : view.prState === "all" ? "is:pr" : "is:pr is:merged")}`} />}
           </ListState>
         )}
         {section === "actions" && (
@@ -737,6 +748,7 @@ function ListState({
   filtering,
   shown,
   onClear,
+  jump,
   children,
 }: {
   q: { isError: boolean; error: unknown; refetch: () => unknown; isFetching: boolean }
@@ -745,6 +757,8 @@ function ListState({
   filtering: boolean
   shown: number
   onClear: () => void
+  /** The filter is a number the list doesn't hold (older, or in another state): open it by its number. */
+  jump?: { n: number; go: () => void } | null
   children: React.ReactNode
 }) {
   const slow = useDelayedFlag(!data && !q.isError)
@@ -758,6 +772,24 @@ function ListState({
   if (data.state === "noAuth") return <Setup text={t("Log in to the GitHub CLI in a terminal, then try again:")} command="gh auth login" onRetry={retry} busy={q.isFetching} />
   if (data.state === "disabled") return <StateView size="sm" kind="empty" icon={<CircleSlash />} title={t("Issues are turned off for this repository")} />
   if (data.state !== "ok") return <StateView size="sm" kind="error" description={data.message ?? undefined} onRetry={retry} />
+  if (jump && shown === 0)
+    return (
+      <StateView
+        size="sm"
+        kind="no-match"
+        description={t("#{n} isn't in this list.", { n: jump.n })}
+        action={
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={jump.go}>
+              {t("Open #{n}", { n: jump.n })}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClear}>
+              {t("Clear filters")}
+            </Button>
+          </div>
+        }
+      />
+    )
   if (data.items.length === 0) {
     const title = noun === "issues" ? t("No issues here") : noun === "prs" ? t("No pull requests here") : t("No workflow runs yet")
     return <StateView size="sm" kind="empty" title={title} />
@@ -822,7 +854,7 @@ function IssueIcon({ issue, className }: { issue: Pick<Issue, "state" | "stateRe
 }
 
 /**
- * An issue's or a pull request's row with its menu (标签…, 在 GitHub 打开), and the label picker
+ * An issue's or a pull request's row with its menu (标签…, 在 GitHub 打开, 关闭 / 重新打开), and the label picker
  * that L or the menu opens under it.
  */
 function LabeledRow({
@@ -830,6 +862,7 @@ function LabeledRow({
   row,
   group,
   item,
+  pr,
   labeling,
   onLabeling,
   children,
@@ -838,7 +871,9 @@ function LabeledRow({
   row: string
   /** The group the row is under, when the list is grouped (an item can be in several). */
   group: string | null
-  item: { number: number; labels: Label[]; url: string }
+  item: Stateful & { labels: Label[]; url: string }
+  /** A pull request's row, else an issue's. */
+  pr: boolean
   labeling: { n: number; group: string | null } | null
   onLabeling: (n: number | null, group: string | null) => void
   children: React.ReactElement
@@ -874,6 +909,7 @@ function LabeledRow({
           <ExternalLink />
           {t("Open on GitHub")}
         </ContextMenuItem>
+        <StateMenuItems projectId={projectId} pr={pr} item={item} />
       </ContextMenuContent>
     </ContextMenu>
   )
@@ -1100,6 +1136,7 @@ function IssueFacts({ projectId, issue: i }: { projectId: string; issue: Issue }
                 {t("Opened by {author}", { author: i.author })}
                 {i.createdAt ? ` · ${dateTime(i.createdAt)}` : ""}
               </span>
+              <StateButton projectId={projectId} pr={false} item={i} className="-my-1" />
             </span>
           ),
         },

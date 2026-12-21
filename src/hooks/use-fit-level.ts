@@ -11,7 +11,10 @@ import { createContext, useEffect, useLayoutEffect, useReducer, useRef, useState
  * groups' ⌄ and tightens them.
  */
 export const FIT_MAX = 5
-/** The sections in the title row: 1 drops their names (提交, Issues…), 2 their counts. */
+/**
+ * The sections in the title row, once the filter after them is as narrow as it goes: 1 drops their
+ * counts, 2 their names (提交, Issues…).
+ */
 export const SECTIONS_FIT_MAX = 2
 export const Fit = createContext(0)
 

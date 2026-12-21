@@ -1,9 +1,10 @@
 //! The GitHub sections: a project's issues and Actions runs, read through the user's own `gh` like
-//! pull requests are (see `github.rs`). Read-only but for one write: adding and removing an issue's
-//! or a pull request's labels (`set_labels`). Nothing here writes to the repository.
+//! pull requests are (see `github.rs`). Read-only but for two writes the user makes by hand: an
+//! issue's or a pull request's labels (`set_labels`), and closing or reopening one (`set_state`).
+//! Nothing here writes to the repository.
 
 use super::github::{author, classify, gh, logins, nodes, parse_labels, repo_slug, run, s, time, Failure};
-use super::model::{Issue, IssueDetail, Issues, JobLog, Label, LinkedPr, LogLine, PrReply, RunDetail, RunJob, RunStep, WorkflowRun, WorkflowRuns};
+use super::model::{Issue, IssueDetail, Issues, ItemState, JobLog, Label, LinkedPr, LogLine, PrReply, RunDetail, RunJob, RunStep, WorkflowRun, WorkflowRuns};
 use super::git;
 use crate::tr;
 use anyhow::{anyhow, bail, Result};
@@ -82,11 +83,15 @@ fn without_linked(f: &Failure) -> bool {
     matches!(f, Failure::Other(m) if m.contains("closedByPullRequestsReferences"))
 }
 
-/// Open or closed issues, the most recently updated first. Never an error: the state says what went wrong.
+/// Open, closed or all (`all`) issues, the most recently updated first. Never an error: the state says what went wrong.
 pub fn issues(dir: &Path, web_url: Option<&str>, which: &str) -> Issues {
     let fail = |state, message| Issues { state, message, items: vec![], total: 0 };
     let Some(r) = repo(web_url) else { return fail("noGithub", None) };
-    let states = if which == "closed" { "CLOSED" } else { "OPEN" };
+    let states = match which {
+        "closed" => "CLOSED",
+        "all" => "OPEN,CLOSED",
+        _ => "OPEN",
+    };
     let query = |linked: bool| {
         format!(
             "query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{hasIssuesEnabled \
@@ -129,6 +134,16 @@ fn pr_state(v: &Value) -> &'static str {
     }
 }
 
+fn state_reason(v: &Value) -> Option<&'static str> {
+    match s(v, "stateReason") {
+        "COMPLETED" => Some("completed"),
+        "NOT_PLANNED" => Some("notPlanned"),
+        "DUPLICATE" => Some("duplicate"),
+        "REOPENED" => Some("reopened"),
+        _ => None,
+    }
+}
+
 pub fn parse_issue(v: &Value) -> Option<Issue> {
     let number = u32::try_from(v.get("number")?.as_u64()?).ok()?;
     let linked_prs = v
@@ -151,13 +166,7 @@ pub fn parse_issue(v: &Value) -> Option<Issue> {
         number,
         title: s(v, "title").to_string(),
         state: if s(v, "state") == "CLOSED" { "closed" } else { "open" },
-        state_reason: match s(v, "stateReason") {
-            "COMPLETED" => Some("completed"),
-            "NOT_PLANNED" => Some("notPlanned"),
-            "DUPLICATE" => Some("duplicate"),
-            "REOPENED" => Some("reopened"),
-            _ => None,
-        },
+        state_reason: state_reason(v),
         author: author(v),
         assignees: logins(v.get("assignees")),
         labels: parse_labels(v.get("labels")),
@@ -550,16 +559,20 @@ pub fn parse_label_targets(v: &Value, number: u32, add: &[String], remove: &[Str
     })
 }
 
-/// GitHub's two refusals a label change meets, in the app's words; anything else as gh put it.
-fn label_failure(f: Failure, r: &Repo, number: u32) -> anyhow::Error {
+/// GitHub's two refusals a write meets (no such item, no permission: `denied`), in the app's
+/// words; anything else as gh put it.
+fn write_failure(f: Failure, r: &Repo, number: u32, denied: String) -> anyhow::Error {
     let (owner, name) = (&r.owner, &r.name);
     match &f {
         Failure::Other(m) if m.contains("Could not resolve to an issue or pull request") => anyhow!(tr!("{owner}/{name} 里找不到 #{number}", "#{number} wasn't found in {owner}/{name}")),
-        Failure::Other(m) if m.contains("FORBIDDEN") || m.contains("correct permissions") || m.contains("Resource not accessible") || m.contains("HTTP 403") => {
-            anyhow!(tr!("没有给 {owner}/{name} 改标签的权限", "No permission to change labels on {owner}/{name}"))
-        }
+        Failure::Other(m) if m.contains("FORBIDDEN") || m.contains("correct permissions") || m.contains("Resource not accessible") || m.contains("HTTP 403") => anyhow!(denied),
         _ => anyhow!(f.to_string()),
     }
+}
+
+fn label_failure(f: Failure, r: &Repo, number: u32) -> anyhow::Error {
+    let (owner, name) = (&r.owner, &r.name);
+    write_failure(f, r, number, tr!("没有给 {owner}/{name} 改标签的权限", "No permission to change labels on {owner}/{name}"))
 }
 
 /// Adds and removes labels on an issue or a pull request: one read for the ids, one mutation for
@@ -613,10 +626,171 @@ pub fn set_labels(dir: &Path, web_url: Option<&str>, number: u32, add: &[String]
     Ok(parse_labels(last.get("labelable").and_then(|l| l.get("labels"))))
 }
 
+// ---------- closing and reopening ----------
+
+/// What the user asked of an issue or a pull request.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StateChange {
+    /// An issue as completed; a pull request without merging it.
+    Close,
+    /// An issue only.
+    CloseNotPlanned,
+    Reopen,
+}
+
+/// What `set_state` works on: the item's id, whether it is a pull request, and its state now.
+#[derive(Debug, PartialEq)]
+pub struct StateTarget {
+    pub id: String,
+    pub pr: bool,
+    pub state: ItemState,
+}
+
+fn item_state(v: &Value, pr: bool) -> ItemState {
+    ItemState {
+        state: if pr { pr_state(v) } else if s(v, "state") == "CLOSED" { "closed" } else { "open" },
+        state_reason: if pr { None } else { state_reason(v) },
+        closed_at: time(s(v, "closedAt")),
+    }
+}
+
+/// Reads the lookup `set_state` makes. `pr`: what the user acted on, so a number that turned out
+/// to be the other kind is refused rather than closed.
+pub fn parse_state_target(v: &Value, number: u32, pr: bool) -> Result<StateTarget> {
+    let item = v
+        .get("data")
+        .and_then(|d| d.get("repository"))
+        .ok_or_else(unreadable)?
+        .get("issueOrPullRequest")
+        .filter(|i| !i.is_null())
+        .ok_or_else(|| anyhow!(tr!("找不到 #{number}", "#{number} wasn't found")))?;
+    let is_pr = s(item, "__typename") == "PullRequest";
+    if is_pr != pr {
+        bail!(if is_pr { tr!("#{number} 是个 PR，不是 issue", "#{number} is a pull request, not an issue") } else { tr!("#{number} 是个 issue，不是 PR", "#{number} is an issue, not a pull request") });
+    }
+    Ok(StateTarget {
+        id: item.get("id").and_then(Value::as_str).ok_or_else(unreadable)?.to_string(),
+        pr,
+        state: item_state(item, pr),
+    })
+}
+
+/// The mutation for a change, or None when the item is already where it would take it. A merged
+/// pull request and an issue closed for another reason are refused.
+pub fn state_mutation(t: &StateTarget, change: StateChange, number: u32) -> Result<Option<String>> {
+    const ISSUE: &str = "issue{state stateReason closedAt}";
+    const PR: &str = "pullRequest{state closedAt}";
+    let state = t.state.state;
+    if state == "merged" {
+        bail!(tr!("PR #{number} 已经合并，不能关闭或重新打开", "PR #{number} is merged: it can't be closed or reopened"));
+    }
+    if t.pr && change == StateChange::CloseNotPlanned {
+        bail!(tr!("PR 没有「不计划」这种关闭", "A pull request can't be closed as not planned"));
+    }
+    let open = state == "open";
+    Ok(match change {
+        StateChange::Reopen if open => None,
+        StateChange::Reopen if t.pr => Some(format!("mutation($id:ID!){{x:reopenPullRequest(input:{{pullRequestId:$id}}){{{PR}}}}}")),
+        StateChange::Reopen => Some(format!("mutation($id:ID!){{x:reopenIssue(input:{{issueId:$id}}){{{ISSUE}}}}}")),
+        // Already closed: as it is (closing again wouldn't change why).
+        _ if !open => None,
+        _ if t.pr => Some(format!("mutation($id:ID!){{x:closePullRequest(input:{{pullRequestId:$id}}){{{PR}}}}}")),
+        c => {
+            let reason = if c == StateChange::CloseNotPlanned { "NOT_PLANNED" } else { "COMPLETED" };
+            Some(format!("mutation($id:ID!){{x:closeIssue(input:{{issueId:$id,stateReason:{reason}}}){{{ISSUE}}}}}"))
+        }
+    })
+}
+
+/// Reads what a close or reopen mutation answered: the item's state afterwards.
+pub fn parse_changed_state(v: &Value, pr: bool) -> Result<ItemState> {
+    let x = v.get("data").and_then(|d| d.get("x")).filter(|x| !x.is_null()).ok_or_else(unreadable)?;
+    let item = x.get(if pr { "pullRequest" } else { "issue" }).filter(|i| !i.is_null()).ok_or_else(unreadable)?;
+    Ok(item_state(item, pr))
+}
+
+/// Closes or reopens an issue or a pull request (`pr`: which the user meant): one read for its id
+/// and state, then the mutation when it isn't there already. Returns its state afterwards.
+pub fn set_state(dir: &Path, web_url: Option<&str>, number: u32, pr: bool, change: StateChange) -> Result<ItemState> {
+    let r = repo(web_url).ok_or_else(no_github)?;
+    let (owner, name) = (&r.owner, &r.name);
+    let denied = if pr {
+        tr!("没有关闭或重新打开 {owner}/{name} 的 PR 的权限", "No permission to close or reopen pull requests on {owner}/{name}")
+    } else {
+        tr!("没有关闭或重新打开 {owner}/{name} 的 issue 的权限", "No permission to close or reopen issues on {owner}/{name}")
+    };
+    let failed = |f: Failure| write_failure(f, &r, number, denied.clone());
+    let lookup = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){__typename ... on Issue{id state stateReason closedAt} ... on PullRequest{id state closedAt}}}}";
+    let text = graphql_vars(dir, &r, lookup, &[], &[format!("number={number}")]).map_err(failed)?;
+    let t = parse_state_target(&json(&text)?, number, pr)?;
+    let Some(mutation) = state_mutation(&t, change, number)? else { return Ok(t.state) };
+    let text = graphql_vars(dir, &r, &mutation, &[format!("id={}", t.id)], &[]).map_err(failed)?;
+    parse_changed_state(&json(&text)?, pr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn finds_what_a_state_change_works_on() {
+        let issue = json!({"data": {"repository": {"issueOrPullRequest": {"__typename": "Issue", "id": "I_7", "state": "OPEN", "stateReason": "REOPENED", "closedAt": null}}}});
+        let t = parse_state_target(&issue, 7, false).unwrap();
+        assert_eq!((t.id.as_str(), t.pr, t.state.state, t.state.state_reason), ("I_7", false, "open", Some("reopened")));
+        assert!(parse_state_target(&issue, 7, true).unwrap_err().to_string().contains("#7"), "an issue isn't closed as a pull request");
+
+        let pr = json!({"data": {"repository": {"issueOrPullRequest": {"__typename": "PullRequest", "id": "PR_9", "state": "MERGED", "closedAt": "2026-12-01T10:00:00Z"}}}});
+        let t = parse_state_target(&pr, 9, true).unwrap();
+        assert_eq!((t.state.state, t.state.state_reason, t.state.closed_at.is_some()), ("merged", None, true));
+        assert!(parse_state_target(&pr, 9, false).is_err());
+
+        assert!(parse_state_target(&json!({"data": {"repository": {"issueOrPullRequest": null}}}), 3, false).is_err());
+    }
+
+    #[test]
+    fn picks_the_mutation_for_a_state_change() {
+        let at = |pr: bool, state: &'static str| StateTarget { id: "X".into(), pr, state: ItemState { state, state_reason: None, closed_at: None } };
+        let m = |pr, state, c| state_mutation(&at(pr, state), c, 1);
+        let close = m(false, "open", StateChange::Close).unwrap().unwrap();
+        assert!(close.contains("closeIssue") && close.contains("COMPLETED"), "{close}");
+        assert!(m(false, "open", StateChange::CloseNotPlanned).unwrap().unwrap().contains("NOT_PLANNED"));
+        assert!(m(false, "closed", StateChange::Reopen).unwrap().unwrap().contains("reopenIssue"));
+        assert!(m(true, "open", StateChange::Close).unwrap().unwrap().contains("closePullRequest"));
+        assert!(m(true, "closed", StateChange::Reopen).unwrap().unwrap().contains("reopenPullRequest"));
+        // Already there: nothing to send.
+        assert_eq!(m(false, "closed", StateChange::Close).unwrap(), None);
+        assert_eq!(m(false, "closed", StateChange::CloseNotPlanned).unwrap(), None);
+        assert_eq!(m(true, "open", StateChange::Reopen).unwrap(), None);
+        // Never: a merged pull request, or one closed as not planned.
+        assert!(m(true, "merged", StateChange::Reopen).is_err());
+        assert!(m(true, "merged", StateChange::Close).is_err());
+        assert!(m(true, "open", StateChange::CloseNotPlanned).is_err());
+    }
+
+    #[test]
+    fn reads_the_state_after_a_change() {
+        let issue = json!({"data": {"x": {"issue": {"state": "CLOSED", "stateReason": "NOT_PLANNED", "closedAt": "2026-12-21T08:00:00Z"}}}});
+        let s = parse_changed_state(&issue, false).unwrap();
+        assert_eq!((s.state, s.state_reason, s.closed_at.is_some()), ("closed", Some("notPlanned"), true));
+        let pr = json!({"data": {"x": {"pullRequest": {"state": "OPEN", "closedAt": null}}}});
+        assert_eq!(parse_changed_state(&pr, true).unwrap(), ItemState { state: "open", state_reason: None, closed_at: None });
+        assert!(parse_changed_state(&json!({"data": {"x": null}}), false).is_err());
+    }
+
+    #[test]
+    fn refuses_a_state_change_without_github() {
+        assert!(set_state(Path::new("."), None, 1, false, StateChange::Close).is_err());
+    }
+
+    #[test]
+    fn says_why_a_state_change_was_refused() {
+        let r = Repo { host: "github.com".into(), owner: "o".into(), name: "r".into() };
+        let msg = |m: &str| write_failure(Failure::Other(format!("gh: {m}")), &r, 7, "denied".into()).to_string();
+        assert_eq!(msg("Resource not accessible by integration (closeIssue)"), "denied");
+        assert!(msg("Could not resolve to an issue or pull request with the number of 7.").contains("o/r"));
+    }
 
     #[test]
     fn reads_a_page_of_labels() {
