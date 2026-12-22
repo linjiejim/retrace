@@ -111,8 +111,14 @@ const colorUtilities = "bg|text|border|border-[trblxy]|ring|ring-offset|outline|
  *   motion      durations and curves come from --duration-* / --ease-*, not literals
  *   darkColour  no dark: colour overrides; the tokens already flip, a dark: tweak drifts
  *   vagueLabel  buttons say what they do: not 确定 / 提交 / OK / Submit
+ * Added in 1.13.0:
+ *   focus       focus is an outline (focus-inset where it can't fit around): no ring-* for focus,
+ *               no written-out outline offsets or widths
+ *   shadow      elevation from the theme (shadow-popover, shadow-overlay), not Tailwind's defaults
+ *   svgColour   no colour names in SVG attributes (fill="white"); use the tokens
+ *   fadedText   no alpha on secondary text: muted / faint are already at their contrast floor
  */
-export const rules: Record<"weight" | "layer" | "motion" | "darkColour" | "vagueLabel", Rule[]> = {
+export const rules: Record<"weight" | "layer" | "motion" | "darkColour" | "vagueLabel" | "focus" | "shadow" | "svgColour" | "fadedText", Rule[]> = {
   weight: [
     { re: /(?<![\w-])font-(?:bold|extrabold|black)(?![\w-])/ },
     { re: /font-weight:\s*(?:[7-9]00|bold(?:er)?)\b/ },
@@ -134,6 +140,18 @@ export const rules: Record<"weight" | "layer" | "motion" | "darkColour" | "vague
     { re: /<Button\b[^>]*>\s*(?:确定|提交|OK|Ok|Submit)\s*<\/Button>/ },
     { re: /\b(?:confirmLabel|actionLabel|submitLabel)=["'](?:确定|提交|OK|Ok|Submit)["']/ },
   ],
+  focus: [
+    // a box-shadow ring for focus (the text field's halo, --focus-halo, is the one that stays)
+    { re: /(?<!\w)focus(?:-visible|-within)?(?:\/[\w-]+)?:ring-(?:[1-9]|\[)/, keep: (_m, line) => !line.includes("--focus-halo") },
+    // a written-out offset or width instead of focus-inset / --focus-width
+    { re: /(?<![\w-])-?outline-offset-(?:\d|\[-?\d)/ },
+    { re: /(?<!\w)focus(?:-visible)?(?:\/[\w-]+)?:outline-(?:\d|\[\d)/ },
+  ],
+  shadow: [{ re: /(?<![\w-])shadow-(?:2xs|xs|sm|md|lg|xl|2xl)(?![\w-])/ }],
+  svgColour: [
+    { re: /(?<![\w-])(?:fill|stroke|stopColor|floodColor|color)=\{?["'](?:white|black|silver|[a-z]*gr[ae]y|red|green|blue|yellow|orange|purple)["']/ },
+  ],
+  fadedText: [{ re: /(?<![\w-])text-(?:muted|faint)-foreground\/\d+/ }],
 }
 
 /** A line that is only a comment (`//`, `/*`, ` * `, `<!--`): it can't style anything. */

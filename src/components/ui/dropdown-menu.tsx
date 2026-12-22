@@ -27,12 +27,29 @@ export function createMenuSub(Sub: typeof MenuPrimitive.Sub) {
   return function MenuSub({ open, defaultOpen, onOpenChange, children, ...props }: React.ComponentProps<typeof Sub>) {
     const [inner, setInner] = React.useState(defaultOpen ?? false)
     const trigger = React.useRef<HTMLDivElement>(null)
+    const shown = open ?? inner
+    React.useEffect(() => {
+      const item = trigger.current
+      const menu = item?.closest<HTMLElement>('[role="menu"]')
+      if (!shown || !item || !menu) return
+      // The submenu lives in a portal. When its row scrolls away, focus the
+      // parent without scrolling it back. Radix then dismisses just this sub.
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting || !item.isConnected) return
+        const active = item.ownerDocument.activeElement
+        if (active === item || active?.closest('[role="menu"]')?.getAttribute("aria-labelledby") === item.id) {
+          menu.focus({ preventScroll: true })
+        }
+      }, { root: menu })
+      observer.observe(item)
+      return () => observer.disconnect()
+    }, [shown])
     const change = (next: boolean) => {
       if (open === undefined) setInner(next)
       onOpenChange?.(next)
     }
     return (
-      <Sub open={open ?? inner} onOpenChange={change} {...props}>
+      <Sub open={shown} onOpenChange={change} {...props}>
         <SubContext.Provider value={{ trigger, close: () => change(false) }}>{children}</SubContext.Provider>
       </Sub>
     )
@@ -75,7 +92,7 @@ export const menuClass = {
     "data-[side=right]:-translate-x-(--overlap) data-[side=left]:translate-x-(--overlap)",
   ),
   item: cn(
-    "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-body outline-none",
+    "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-body outline-hidden",
     "data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:text-faint-foreground",
     "[&_svg]:size-4 [&_svg]:text-muted-foreground",
   ),

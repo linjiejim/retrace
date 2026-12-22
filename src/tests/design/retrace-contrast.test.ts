@@ -16,13 +16,16 @@ const lanes = Array.from({ length: 7 }, (_, i) => `--lane-${i}`)
 const rules: Rule[] = [
   // lanes, nodes and branch labels are graphics on the graph's rows: plain, selected and hovered
   ...lanes.map((lane): Rule => [lane, ["--background", "--sunken", "--selected", "--accent"], 3]),
+  // Home draws the keyboard focus ring inside each activity cell.
+  ["--foreground", ["--muted", "--activity-1", "--activity-2"], 3],
+  ["--primary-foreground", ["--activity-3", "--primary"], 3],
   // code stays body text on the diff's added and removed lines
   ["--foreground", ["--diff-addition", "--diff-addition-strong", "--diff-deletion", "--diff-deletion-strong"], 7],
 ]
 
 describe("retrace tokens contrast", () => {
   for (const scope of themeScopes(blocks)) {
-    it(`${scope.name}: lanes and diff surfaces`, () => {
+    it(`${scope.name}: lanes, activity cells and diff surfaces`, () => {
       const fails = checkContrast(scope.decls, rules)
         .filter((c) => !c.ok)
         .map((c) => `${c.fg} on ${c.bg}: ${c.ratio.toFixed(2)} < ${c.min}  (${c.detail})`)

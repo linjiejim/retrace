@@ -58,6 +58,8 @@ export const zh = {
   openMenu: "打开菜单",
   collapseSidebar: "收起侧边栏",
   expandSidebar: "展开侧边栏",
+  /** AppShell `tabs`: the phone tab bar's name */
+  mainNav: "主导航",
   back: "返回",
   resizePanel: "调整宽度",
   filters: "筛选",
@@ -164,6 +166,7 @@ export const en: Strings = {
   openMenu: "Open menu",
   collapseSidebar: "Collapse sidebar",
   expandSidebar: "Expand sidebar",
+  mainNav: "Main navigation",
   back: "Back",
   resizePanel: "Resize",
   filters: "Filters",

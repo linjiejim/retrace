@@ -99,7 +99,7 @@ export function SelectItem({ className, children, ...props }: React.ComponentPro
   return (
     <SelectPrimitive.Item
       className={cn(
-        "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm py-1 pl-2 pr-8 text-body outline-none",
+        "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm py-1 pl-2 pr-8 text-body outline-hidden",
         "data-highlighted:bg-accent data-disabled:text-faint-foreground",
         className,
       )}

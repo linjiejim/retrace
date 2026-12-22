@@ -9,6 +9,11 @@
   --primary-foreground: #ffffff;
   --primary-subtle: color-mix(in oklab, var(--primary) 11%, var(--background));
 
+  /* On the activity map the last step is the solid accent. */
+  --activity-1: color-mix(in oklab, var(--primary) 30%, var(--background));
+  --activity-2: color-mix(in oklab, var(--primary) 55%, var(--background));
+  --activity-3: color-mix(in oklab, var(--primary) 80%, var(--background));
+
   /* commit graph lanes: 0 is the integration branch */
   --lane-0: var(--primary);
   --lane-1: #0e8a8c;

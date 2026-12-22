@@ -6,6 +6,7 @@ import "@fontsource-variable/inter/opsz.css"
 import "./index.css"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/toast"
+import { trackFocusModality } from "@/lib/focus-modality"
 import { queryClient } from "@/lib/query"
 import { api } from "@/lib/api"
 import { resolveLang, setLang, type Lang } from "@/lib/i18n"
@@ -66,6 +67,7 @@ function quietContextMenu(e: MouseEvent) {
 export function mount(extensions: RetraceExtensions = {}) {
   setExtensions(extensions)
   fitHostViews()
+  trackFocusModality()
   watchTextExcerpts()
   window.addEventListener("contextmenu", quietContextMenu)
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

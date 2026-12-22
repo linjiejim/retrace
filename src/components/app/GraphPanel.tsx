@@ -486,12 +486,12 @@ function BranchList({
         {title}
       </div>
       {branches.length > 8 && (
-        <label className="mx-1 mb-1 flex h-7 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
+        <label className="mx-1 mb-1 flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
           <Search className="size-3.5" />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter branches")} className="w-full bg-transparent text-small text-foreground outline-none" />
         </label>
       )}
-      <div className="max-h-80 overflow-y-auto">
+      <div className="min-h-0 max-h-80 overflow-y-auto overscroll-contain">
         {auto && (
           <button onClick={auto.onPick} className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-accent">
             <Pin className="size-4 text-muted-foreground" />
@@ -501,7 +501,7 @@ function BranchList({
         )}
         {list.slice(0, 300).map((b) => (
           <div key={b.name} className="flex items-center rounded-sm hover:bg-accent">
-            <button onClick={() => onPick(b.name)} className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-left text-body">
+            <button onClick={() => onPick(b.name)} className="flex h-8 min-w-0 flex-1 items-center gap-2 px-2 text-left text-body focus-inset">
               <GitBranch className={cn("size-4 shrink-0", b.remote ? "text-faint-foreground" : "text-muted-foreground")} />
               <span className={cn("min-w-0 flex-1 truncate", b.remote && "text-muted-foreground")}>{b.name}</span>
               {b.meta}
@@ -526,7 +526,7 @@ function BranchPicker({ children, onPick, ...props }: Omit<React.ComponentProps<
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="w-80 p-1" align="start">
+      <PopoverContent aria-label={props.title} className="flex w-80 flex-col p-1" align="start">
         <BranchList
           {...props}
           onPick={(name) => {
@@ -562,7 +562,7 @@ function ViewSwitch({ trunk }: { trunk: string }) {
         aria-label={label}
         aria-pressed={mode === value}
         onClick={() => prefs.set({ commitsView: value })}
-        className={cn("inline-flex size-5 items-center justify-center rounded-xs text-faint-foreground hover:text-foreground", mode === value && "bg-background text-foreground shadow-xs")}
+        className={cn("inline-flex size-5 items-center justify-center rounded-xs text-faint-foreground hover:text-foreground focus-inset", mode === value && "bg-background text-foreground ring-1 ring-border")}
       >
         <Icon className="size-3.5" />
       </button>
@@ -672,7 +672,7 @@ function GraphOptions({ view }: { view: View }) {
           </IconButton>
         </span>
       </PopoverTrigger>
-      <PopoverContent className={cn(picking ? "w-80 p-1" : "w-72")} align="end">
+      <PopoverContent aria-label={t("Graph options")} className={cn(picking ? "flex w-80 flex-col p-1" : "w-72")} align="end">
         {picking ? (
           <BranchList
             title={t("The integration branch stays in the leftmost column")}

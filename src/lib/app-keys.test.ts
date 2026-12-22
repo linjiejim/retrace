@@ -10,7 +10,10 @@ class El {
   }
   blur() {}
 }
-let dialog = false
+let dialog: "dialog" | "alertdialog" | null = null
+const pageDocument = {
+  querySelector: (selector: string) => (dialog && selector.includes(`[role=${dialog}]`) ? {} : null),
+}
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
 
 const { keyHandler } = await import("./app-keys")
@@ -22,7 +25,7 @@ const { ui } = await import("./store")
 const initial = ui.get()
 // After the imports: the toast kit adds its styles when it finds a document.
 vi.stubGlobal("HTMLElement", El)
-vi.stubGlobal("document", { querySelector: () => (dialog ? {} : null) })
+vi.stubGlobal("document", pageDocument)
 
 /** The page itself (nothing focused), a row's own button, a text field. */
 const page = new El()
@@ -58,7 +61,7 @@ describe("keys in a host app's section", () => {
     ui.set({ projectId: "/repo", section: "tasks" })
     keyNav.graph = graph
     keyNav.changes = changes
-    dialog = false
+    dialog = null
   })
   afterEach(() => {
     vi.clearAllMocks()
@@ -126,9 +129,20 @@ describe("keys in a host app's section", () => {
     press(keys, "ArrowDown", field)
     press(keys, "Enter", field)
     expect(ui.get()).toMatchObject({ picks: {}, diffOpen: false })
-    dialog = true
+    dialog = "dialog"
     press(keys, "ArrowDown")
     expect(ui.get().picks).toEqual({})
+  })
+
+  it("lets a confirmation scroll, activate Cancel and close without changing the page", () => {
+    const keys = keyHandler()
+    ui.set({ diffOpen: true })
+    dialog = "alertdialog"
+    for (const key of ["ArrowDown", "ArrowUp", "Enter", "Escape"]) {
+      expect(press(keys, key).prevented).toBe(false)
+    }
+    expect(graph).not.toHaveBeenCalled()
+    expect(ui.get().diffOpen).toBe(true)
   })
 
   it("⌘6 shows the section, not from a text field; the host's own command works from one", () => {
@@ -161,7 +175,7 @@ describe("keys in a host's shell (src/ext.ts `shell`)", () => {
   beforeAll(() => {
     // The first group put its stubs away; a GitHub section also stores its filters.
     vi.stubGlobal("HTMLElement", El)
-    vi.stubGlobal("document", { querySelector: () => (dialog ? {} : null) })
+    vi.stubGlobal("document", pageDocument)
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} })
   })
   let clock = 1e9
@@ -171,7 +185,7 @@ describe("keys in a host's shell (src/ext.ts `shell`)", () => {
     vi.spyOn(performance, "now").mockReturnValue(clock)
     ui.set({ ...initial, projectId: "/repo", section: "commits" })
     active = true
-    dialog = false
+    dialog = null
     setExtensions({ shell, commands: [{ id: "tab", label: "Jimmy", accelerator: "CmdOrCtrl+1", run: tab }], keys: { showCommits: "CmdOrCtrl+Alt+1", showIssues: "CmdOrCtrl+Alt+2" } })
   })
   afterEach(() => {
@@ -219,7 +233,7 @@ describe("keys in a host's shell (src/ext.ts `shell`)", () => {
     expect(active).toBe(false)
     clock += 1000
     vi.spyOn(performance, "now").mockReturnValue(clock)
-    dialog = true
+    dialog = "dialog"
     press(keys, "-", page, { metaKey: true })
     expect(prefs.get().zoom).toBe(1)
     clock += 1000
@@ -229,7 +243,7 @@ describe("keys in a host's shell (src/ext.ts `shell`)", () => {
     vi.spyOn(performance, "now").mockReturnValue(clock)
     press(keys, "0", page, { metaKey: true })
     expect(prefs.get().zoom).toBe(1)
-    dialog = false
+    dialog = null
     active = true
     const browser = keyHandler({ zoom: false })
     expect(press(browser, "=", page, { metaKey: true }).prevented).toBe(false)

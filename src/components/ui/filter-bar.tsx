@@ -115,7 +115,7 @@ export function FilterSelect({
             ref={triggerRef}
             type="button"
             className={cn(
-              "inline-flex h-full items-center gap-1 rounded-md px-2.5 hover:bg-accent",
+              "inline-flex h-full items-center gap-1 rounded-md px-2.5 hover:bg-accent focus-inset",
               current ? "pr-1.5 font-medium text-foreground" : "text-muted-foreground",
             )}
           >
@@ -135,7 +135,7 @@ export function FilterSelect({
                     onValueChange(o.value)
                     setOpen(false)
                   }}
-                  className="relative flex min-h-(--control-md) w-full items-center rounded-sm px-2 pr-8 text-left text-body hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  className="relative flex min-h-(--control-md) w-full items-center rounded-sm px-2 pr-8 text-left text-body hover:bg-accent focus-visible:bg-accent focus-inset"
                 >
                   {o.label}
                   {o.value === value && <Check className="absolute right-2 size-4" />}
@@ -155,7 +155,7 @@ export function FilterSelect({
             onValueChange(undefined)
           }}
           // hit area 44 on touch
-          className="relative mr-1 grid size-5 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground after:absolute pointer-coarse:after:-inset-3"
+          className="relative mr-1 grid size-5 place-items-center rounded-sm text-muted-foreground focus-inset hover:bg-accent hover:text-foreground after:absolute pointer-coarse:after:-inset-3"
         >
           <X className="size-3.5" />
         </button>
