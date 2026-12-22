@@ -2,6 +2,26 @@
 
 [中文](CHANGELOG.zh-CN.md)
 
+## 0.11.0 · 2026-12-22
+
+### New
+
+- **Home** brings together failing checks, open pull requests, local changes and recent activity for the project you open. Pick a day on the activity map to see its commits.
+- **Commits** starts with the integration branch, grouped by day. Filter by type, scope or author, or switch to the graph to compare branches and worktrees.
+- **Close and reopen issues and pull requests** from the list or detail view, with Undo. Choose *All* to search across states and type `#12` to find just that number.
+- Zoom with ⌘+ and ⌘−. Use ⌘0 to return to the default size.
+
+### Improved
+
+- Read the conversation under a pull request and jump from a review comment to its file. The file list shows which version you are browsing.
+- Apps built on Retrace can arrange their own views, reuse the project list and settings, and receive selected text.
+
+### Fixed
+
+- Long tooltips and choices wrap inside the window. You can scroll a long menu or confirmation without losing the controls, and Esc closes one layer at a time.
+- Keyboard focus stays visible in tight spaces and returns to the control you came from. Clicking a button no longer leaves a focus ring behind.
+- Dialog text stays sharp and section names return when the window has room. Markdown emphasis and strikethrough work next to Chinese punctuation.
+
 ## 0.10.0 · 2026-12-09
 
 ### New
