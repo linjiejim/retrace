@@ -1,6 +1,8 @@
 // Loaded lazily: the Markdown parser only comes in when a Markdown file is previewed.
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import remarkCjkFriendly from "remark-cjk-friendly/parseOnly"
+import remarkCjkStrikethrough from "remark-cjk-friendly-gfm-strikethrough/parseOnly"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
 import { openLink, openPreview } from "@/lib/commands"
@@ -64,7 +66,7 @@ export default function Markdown({
     img: ({ src, alt, width, height }) => <RepoImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} size={{ width, height }} from={path} projectId={projectId} target={target} remote={remoteImages} />,
   }
   const body = (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, schema]]} components={components}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkCjkStrikethrough]} rehypePlugins={[rehypeRaw, [rehypeSanitize, schema]]} components={components}>
       {text}
     </ReactMarkdown>
   )
