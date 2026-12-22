@@ -406,6 +406,14 @@
   --animate-slide-in-left: jim-slide-in-left var(--duration-slow) var(--ease-drawer);
   --animate-slide-in-up: jim-slide-in-up var(--duration-slow) var(--ease-drawer);
   --animate-slide-out-down: jim-slide-out-down var(--duration-exit) var(--ease-in) forwards;
+  /* A list row arriving or leaving (useListMotion / MotionRow): it unfolds / folds its own height,
+     so the rows around it slide instead of jumping. Under reduced motion, a plain fade. */
+  --animate-row-in: jim-row-in var(--duration-slow) var(--ease-out);
+  --animate-row-out: jim-row-out var(--duration-base) var(--ease-in) forwards;
+  /* A toggled icon (star, read) answering the click; under reduced motion it fades in. */
+  --animate-pop: jim-pop var(--duration-slow) var(--ease-out);
+  /* Something rising into place from below: the message just sent from the composer. */
+  --animate-rise: jim-rise var(--duration-slow) var(--ease-out);
 }
 
 /* Movement (scale, translate) is multiplied by --motion, so under reduced motion every enter / exit
@@ -428,6 +436,21 @@
 }
 @keyframes jim-slide-out-down {
   to { opacity: var(--motion); transform: translateY(calc(100% * var(--motion))); }
+}
+/* Rows fold through grid-template-rows (MotionRow: a one-row grid over a min-h-0 child), the one
+ * way to animate to and from the content's own height. Folding isn't a transform, so --motion
+ * can't zero it: under reduced motion the two classes below switch to plain fades. */
+@keyframes jim-row-in { from { opacity: 0; grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+@keyframes jim-row-out { from { grid-template-rows: 1fr; } to { opacity: 0; grid-template-rows: 0fr; } }
+/* Solid while it pops; under reduced motion there is no scale, so the new state fades in instead. */
+@keyframes jim-pop {
+  from { opacity: var(--motion); }
+  40% { transform: scale(calc(1 + 0.25 * var(--motion))); }
+}
+@keyframes jim-rise { from { opacity: 0; transform: translateY(calc(12px * var(--motion))); } }
+@media (prefers-reduced-motion: reduce) {
+  .animate-row-in { animation-name: jim-fade-in; }
+  .animate-row-out { animation-name: jim-fade-out; }
 }
 
 /* ---------- base ---------- */
@@ -455,6 +478,10 @@
   }
 
   :focus-visible { outline: var(--focus-width) solid var(--ring); outline-offset: var(--focus-offset); }
+  /* After a pointer press the ring stays out until a key is pressed (lib/focus-modality.ts): browsers
+     still light it for some focus a press gives (the first click in a window, focus moved by script
+     during the press). Transparent, not none, so forced-colors mode still draws it. */
+  :root[data-modality="pointer"] :focus-visible { outline-color: transparent; }
 
   h1, h2, h3, h4 { font-family: var(--font-display); }
 
@@ -473,6 +500,16 @@
   @media (pointer: coarse) {
     input, textarea, select { font-size: 16px !important; }
   }
+}
+
+/*
+ * The focus ring drawn inside the control instead of around it, for controls the ring can't fit
+ * around: in a container that clips (overflow, truncate), or in a row or column of controls closer
+ * than --focus-width + --focus-offset (a list's rows, a segmented track, a toolbar at gap-0.5).
+ * A whole group at once: `*:focus-inset` on the container.
+ */
+@utility focus-inset {
+  &:focus-visible { outline-offset: calc(var(--focus-width) * -1); }
 }
 
 @keyframes jim-slide-in-left {

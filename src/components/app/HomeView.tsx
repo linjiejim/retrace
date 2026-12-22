@@ -494,7 +494,7 @@ function Tile({ label, value, note }: { label: string; value: ReactNode; note: s
 }
 
 /** One hue (the accent), stronger with more commits; a day without any is a neutral cell. */
-const SHADE = ["", "color-mix(in oklab, var(--primary) 30%, var(--background))", "color-mix(in oklab, var(--primary) 55%, var(--background))", "color-mix(in oklab, var(--primary) 80%, var(--background))", "var(--primary)"]
+const SHADE = ["", "var(--activity-1)", "var(--activity-2)", "var(--activity-3)", "var(--primary)"]
 
 /** A week's column: a 10 px cell and the 3 px gap; the weekday letters take 24 px. */
 const COLUMN = 13
@@ -564,6 +564,7 @@ function Heatmap({ times, now }: { times: number[] | null; now: Date }) {
           <div key={w} className="flex shrink-0 flex-col gap-[3px]">
             {col.map((n, d) => {
               const day = dayOf(w, d)
+              const level = shade(n)
               const isToday = day.toDateString() === now.toDateString()
               return n < 0 ? (
                 <span key={d} className="size-2.5" />
@@ -574,8 +575,13 @@ function Heatmap({ times, now }: { times: number[] | null; now: Date }) {
                   onFocus={() => setHover({ day, n })}
                   onClick={() => pick(day)}
                   aria-label={`${fmt.format(day)}: ${tp("{n} commit", "{n} commits", n)}`}
-                  className={cn("size-2.5 rounded-[2px] outline-offset-1", n === 0 && "bg-muted", isToday && "ring-1 ring-foreground")}
-                  style={n > 0 ? { background: SHADE[shade(n)] } : undefined}
+                  className={cn(
+                    "size-2.5 rounded-[2px] focus-inset",
+                    level >= 3 ? "[--ring:var(--primary-foreground)]" : "[--ring:var(--foreground)]",
+                    n === 0 && "bg-muted",
+                    isToday && "ring-1 ring-foreground",
+                  )}
+                  style={n > 0 ? { background: SHADE[level] } : undefined}
                 />
               )
             })}

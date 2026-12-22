@@ -34,8 +34,9 @@ describe("design guards", () => {
     const tw2 = scan(files, /\btext-\[\d/, () => true) // any arbitrary size, small or not
     const css = scan(files, /font-size:\s*(\d+(?:\.\d+)?)px/, (m) => small(m[1]))
     const rn = scan(files, /fontSize:\s*(\d+(?:\.\d+)?)/, (m) => small(m[1]))
+    const jsx = scan(files, /fontSize=\{?["']?(\d+(?:\.\d+)?)/, (m) => small(m[1]))
     const tiny = scan(files, /\btext-(?:2xs|\[0?\.\d+rem\])/)
-    const hits = [...new Map([...tw, ...tw2, ...css, ...rn, ...tiny].map((h) => [`${h.file}:${h.line}`, h])).values()]
+    const hits = [...new Map([...tw, ...tw2, ...css, ...rn, ...jsx, ...tiny].map((h) => [`${h.file}:${h.line}`, h])).values()]
     expect(hits, `Type outside the scale — use text-caption … text-hero:\n${report(hits)}`).toEqual([])
   })
 
@@ -73,6 +74,26 @@ describe("design guards", () => {
   it("labels buttons with what they do", () => {
     const hits = scanRules(files, rules.vagueLabel)
     expect(hits, `Vague button label — use verb + object (「删除项目」「保存修改」):\n${report(hits)}`).toEqual([])
+  })
+
+  it("draws focus as an outline", () => {
+    const hits = scanRules(files, rules.focus)
+    expect(hits, `Focus drawn with ring-* or a written-out offset — the global outline, or focus-inset where it can't fit around:\n${report(hits)}`).toEqual([])
+  })
+
+  it("takes shadows from the theme", () => {
+    const hits = scanRules(files, rules.shadow)
+    expect(hits, `Tailwind default shadow — use shadow-popover / shadow-overlay (or none):\n${report(hits)}`).toEqual([])
+  })
+
+  it("names no colours in SVG attributes", () => {
+    const hits = scanRules(files, rules.svgColour)
+    expect(hits, `Colour name in an SVG attribute — use a token (fill="var(--background)", className="fill-foreground"):\n${report(hits)}`).toEqual([])
+  })
+
+  it("keeps secondary text at full strength", () => {
+    const hits = scanRules(files, rules.fadedText)
+    expect(hits, `Alpha on muted / faint text drops it under the contrast floor — use the other token:\n${report(hits)}`).toEqual([])
   })
 
   it("uses no emoji as icons", () => {

@@ -46,6 +46,7 @@ export function ArchiveMenu({
   const qc = useQueryClient()
   const { projectId, trunk } = view
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
   const candidates = useCleanupCandidates(projectId, open)
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [deleteBranch, setDeleteBranch] = useState(true)
@@ -123,6 +124,8 @@ export function ArchiveMenu({
 
   const confirm = () => {
     setPending({ trees: checkedTrees, branches: checkedBranches })
+    // The popover and its action disappear. Return to the persistent Merged button on cancel.
+    trigger.current?.focus({ preventScroll: true })
     setConfirming(true)
   }
 
@@ -275,7 +278,7 @@ export function ArchiveMenu({
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>{children}</PopoverTrigger>
+        <PopoverTrigger ref={trigger} asChild>{children}</PopoverTrigger>
         <PopoverContent className="w-[440px] p-0" align="start">
           <div className="px-3 pb-1 pt-2.5 text-caption text-faint-foreground">{t("Already in {trunk}: safe to remove", { trunk: trunkName })}</div>
           <div className="max-h-[50vh] overflow-y-auto px-1 pb-1">

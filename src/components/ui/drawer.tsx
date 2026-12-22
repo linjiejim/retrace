@@ -27,6 +27,10 @@ import { ResizeHandle } from "@/components/ui/resize-handle"
  * the page and a click outside closes it. Width 360–520 (default 400), dragged
  * from its left edge and remembered per `storageKey` (one per place). Esc
  * closes the top layer only. Nested objects: useInspectorStack (≤ 3 deep).
+ *
+ * --drawer-bg is the panel's own surface (popover while it floats, background
+ * while docked): a sticky row inside (tabs over a list) paints itself with
+ * bg-(--drawer-bg), so the list scrolls under it whichever way it is shown.
  */
 let openCount = 0
 
@@ -142,7 +146,7 @@ export function DrawerContent({
           focus?.restore(e)
         }}
         className={cn(
-          "fixed inset-y-0 right-0 z-(--z-overlay) flex h-dvh w-full max-w-full flex-col bg-popover shadow-overlay outline-none",
+          "fixed inset-y-0 right-0 z-(--z-overlay) flex h-dvh w-full max-w-full flex-col bg-popover [--drawer-bg:var(--popover)] shadow-overlay outline-none",
           "data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
           widths[size],
           className,
@@ -266,8 +270,8 @@ function DockContent({
       className={cn(
         "flex flex-col outline-none sm:w-(--inspector-w)",
         docked
-          ? "relative h-full shrink-0 border-l bg-background"
-          : "fixed inset-y-0 right-0 z-(--z-float) h-dvh w-full max-w-full bg-popover shadow-overlay data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
+          ? "relative h-full shrink-0 border-l bg-background [--drawer-bg:var(--background)]"
+          : "fixed inset-y-0 right-0 z-(--z-float) h-dvh w-full max-w-full bg-popover [--drawer-bg:var(--popover)] shadow-overlay data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
         className,
       )}
       {...props}
@@ -472,7 +476,7 @@ export function DrawerPager({
   // aria-disabled, not disabled: a button that disables itself under focus drops focus to <body>
   const endClass = "text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:bg-transparent aria-disabled:text-faint-foreground"
   return (
-    <span className="flex shrink-0 items-center gap-0.5">
+    <span className="flex shrink-0 items-center gap-0.5 *:focus-inset">
       <span className="mr-1 text-caption text-faint-foreground tabular-nums">{t.itemPosition(index + 1, total)}</span>
       <IconButton
         label={t.previousItem}

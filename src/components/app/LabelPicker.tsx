@@ -45,7 +45,7 @@ export function LabelPicker({
     <Popover open={open} onOpenChange={onOpenChange}>
       {anchor ? <PopoverAnchor virtualRef={anchor} /> : <PopoverTrigger asChild>{children}</PopoverTrigger>}
       <PopoverContent
-        className="w-72 p-0"
+        className="flex w-72 flex-col p-0"
         align="start"
         aria-label={t("Labels of #{n}", { n: number })}
         onInteractOutside={() => (outside.current = true)}
@@ -119,7 +119,7 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
 
   return (
     <>
-      <label className="m-1.5 flex h-7 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
+      <label className="m-1.5 flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
         <Search className="size-3.5 shrink-0" />
         <input
           autoFocus
@@ -142,7 +142,7 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
           className="w-full min-w-0 bg-transparent text-small text-foreground outline-none placeholder:text-faint-foreground"
         />
       </label>
-      <div ref={list} className="max-h-80 overflow-y-auto px-1 pb-1" onKeyDown={(e) => step(e, e.target as HTMLElement)}>
+      <div ref={list} className="min-h-0 max-h-80 overflow-y-auto overscroll-contain px-1 pb-1" onKeyDown={(e) => step(e, e.target as HTMLElement)}>
         {known.isPending ? (
           <div className="flex justify-center py-4">
             <Spinner />
@@ -171,13 +171,13 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
                       data-option
                       aria-pressed={on}
                       onClick={() => toggle(l.name)}
-                      className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-small hover:bg-accent focus-visible:bg-accent"
+                      className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-small hover:bg-accent focus-inset focus-visible:bg-accent"
                     >
                       <Check className={cn("size-3.5 shrink-0", !on && "invisible")} />
                       {/* design-allow: a label's own colour from GitHub, as data */}
                       <span aria-hidden className="size-2 shrink-0 rounded-full bg-muted" style={l.color ? { backgroundColor: `#${l.color}` } : undefined} />
-                      <span className={cn("shrink-0", on && "font-medium")}>{l.name}</span>
-                      {l.description && <span className="min-w-0 truncate text-caption text-faint-foreground">{l.description}</span>}
+                      <span className={cn("min-w-0 wrap-anywhere", on && "font-medium")}>{l.name}</span>
+                      {l.description && <span className="min-w-0 flex-1 truncate text-caption text-faint-foreground">{l.description}</span>}
                     </button>
                   )
                 })}
@@ -186,7 +186,7 @@ function Picker({ projectId, number, labels: shown, known }: { projectId: string
           })
         )}
       </div>
-      {pending > 0 && <div className="border-t px-3 py-1.5 text-caption text-faint-foreground">{t("Saved to GitHub when this closes")}</div>}
+      {pending > 0 && <div className="shrink-0 border-t px-3 py-1.5 text-caption text-faint-foreground">{t("Saved to GitHub when this closes")}</div>}
     </>
   )
 }

@@ -15,15 +15,84 @@ export const DropdownMenu = MenuPrimitive.Root
 export const DropdownMenuTrigger = MenuPrimitive.Trigger
 export const DropdownMenuGroup = MenuPrimitive.Group
 export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup
-export const DropdownMenuSub = MenuPrimitive.Sub
+
+// Radix maps Escape in a submenu to closing the whole menu. Use its controlled
+// mode so Escape can do what ArrowLeft already does, including for a hover-opened sub.
+const SubContext = React.createContext<{
+  trigger: React.RefObject<HTMLDivElement | null>
+  close: () => void
+} | null>(null)
+
+export function createMenuSub(Sub: typeof MenuPrimitive.Sub) {
+  return function MenuSub({ open, defaultOpen, onOpenChange, children, ...props }: React.ComponentProps<typeof Sub>) {
+    const [inner, setInner] = React.useState(defaultOpen ?? false)
+    const trigger = React.useRef<HTMLDivElement>(null)
+    const shown = open ?? inner
+    React.useEffect(() => {
+      const item = trigger.current
+      const menu = item?.closest<HTMLElement>('[role="menu"]')
+      if (!shown || !item || !menu) return
+      // The submenu lives in a portal. When its row scrolls away, focus the
+      // parent without scrolling it back. Radix then dismisses just this sub.
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting || !item.isConnected) return
+        const active = item.ownerDocument.activeElement
+        if (active === item || active?.closest('[role="menu"]')?.getAttribute("aria-labelledby") === item.id) {
+          menu.focus({ preventScroll: true })
+        }
+      }, { root: menu })
+      observer.observe(item)
+      return () => observer.disconnect()
+    }, [shown])
+    const change = (next: boolean) => {
+      if (open === undefined) setInner(next)
+      onOpenChange?.(next)
+    }
+    return (
+      <Sub open={shown} onOpenChange={change} {...props}>
+        <SubContext.Provider value={{ trigger, close: () => change(false) }}>{children}</SubContext.Provider>
+      </Sub>
+    )
+  }
+}
+
+export function useSubTrigger(ref: React.Ref<HTMLDivElement> | undefined) {
+  const sub = React.useContext(SubContext)
+  const local = React.useRef<HTMLDivElement>(null)
+  const trigger = sub?.trigger ?? local
+  React.useImperativeHandle(ref, () => trigger.current!, [trigger])
+  return trigger
+}
+
+export function useSubEscape(onEscapeKeyDown: React.ComponentProps<typeof MenuPrimitive.SubContent>["onEscapeKeyDown"]) {
+  const sub = React.useContext(SubContext)
+  return (e: KeyboardEvent) => {
+    onEscapeKeyDown?.(e)
+    if (!sub || e.defaultPrevented) return
+    e.preventDefault()
+    sub.close()
+    sub.trigger.current?.focus()
+  }
+}
+
+export const DropdownMenuSub = createMenuSub(MenuPrimitive.Sub)
 
 export const menuClass = {
   content: cn(
-    "z-(--z-overlay) min-w-44 max-w-72 overflow-hidden rounded-lg bg-popover p-1 shadow-popover outline-none",
+    "z-(--z-overlay) rounded-lg bg-popover p-1 shadow-popover outline-none",
+    "min-w-[min(11rem,var(--radix-popper-available-width,11rem))] max-w-[min(18rem,var(--radix-popper-available-width,18rem))]",
+    "max-h-(--radix-popper-available-height) overflow-y-auto overscroll-contain wrap-anywhere",
     "data-[state=open]:animate-drop-in data-[state=closed]:animate-drop-out",
   ),
+  // A submenu can have just a few pixels beside a wide parent. Overlap only by the
+  // missing width. Individual translate composes with the existing drop-in transform.
+  subContent: cn(
+    "[--menu-min:min(11rem,60vw)] min-w-(--menu-min)",
+    "[--overlap:max(0px,calc(var(--menu-min)-var(--radix-popper-available-width)))]",
+    "data-[side=right]:-translate-x-(--overlap) data-[side=left]:translate-x-(--overlap)",
+  ),
   item: cn(
-    "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-body outline-none",
+    "relative flex min-h-(--control-md) cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-body outline-hidden",
     "data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:text-faint-foreground",
     "[&_svg]:size-4 [&_svg]:text-muted-foreground",
   ),
@@ -79,9 +148,9 @@ export function DropdownMenuShortcut({ className, ...props }: React.ComponentPro
   return <span className={cn("ml-auto pl-4 text-caption text-faint-foreground", className)} {...props} />
 }
 
-export function DropdownMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof MenuPrimitive.SubTrigger>) {
+export function DropdownMenuSubTrigger({ className, children, ref, ...props }: React.ComponentProps<typeof MenuPrimitive.SubTrigger>) {
   return (
-    <MenuPrimitive.SubTrigger className={cn(menuClass.item, menuClass.subTrigger, className)} {...props}>
+    <MenuPrimitive.SubTrigger ref={useSubTrigger(ref)} className={cn(menuClass.item, menuClass.subTrigger, className)} {...props}>
       {children}
       <ChevronRight className="ml-auto" />
     </MenuPrimitive.SubTrigger>
@@ -89,14 +158,15 @@ export function DropdownMenuSubTrigger({ className, children, ...props }: React.
 }
 
 /** Lines up its first item with the row that opened it. */
-export function DropdownMenuSubContent({ className, sideOffset = 4, alignOffset = -4, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
+export function DropdownMenuSubContent({ className, sideOffset = 4, alignOffset = -4, onEscapeKeyDown, ...props }: React.ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
     <MenuPrimitive.Portal container={usePortalContainer()}>
       <MenuPrimitive.SubContent
         sideOffset={sideOffset}
         alignOffset={alignOffset}
+        onEscapeKeyDown={useSubEscape(onEscapeKeyDown)}
         collisionPadding={8}
-        className={cn(menuClass.content, className)}
+        className={cn(menuClass.content, menuClass.subContent, className)}
         {...props}
       />
     </MenuPrimitive.Portal>

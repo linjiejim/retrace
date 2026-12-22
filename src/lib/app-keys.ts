@@ -32,10 +32,10 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
       return runExt(command.ext)
     }
     // A host's window showing something else (src/ext.ts `shell`): the rest of the keys are its own.
-    if (!workspaceActive()) return
+    if (!workspaceActive() || e.defaultPrevented) return
     if (e.key === "Escape") {
       if (typing) return (e.target as HTMLElement).blur()
-      if (document.querySelector("[role=dialog], [data-radix-popper-content-wrapper]")) return
+      if (document.querySelector("[role=dialog], [role=alertdialog], [data-radix-popper-content-wrapper]")) return
       if (s.focusMode) return ui.set({ focusMode: false })
       if (s.diffOpen) return closeDiff()
       // The filter on screen: a GitHub section's, or the commits' (a hidden one stays as it is).
@@ -44,7 +44,7 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
       return
     }
     // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
-    if (typing || document.querySelector("[role=dialog], [role=menu]")) return
+    if (typing || document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) return
     if (command) {
       e.preventDefault()
       return "section" in command ? runSection(command.section) : run(command.builtin)

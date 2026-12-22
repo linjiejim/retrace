@@ -391,7 +391,7 @@ function NameInput({ initial, onDone }: { initial: string; onDone: (name: string
         if (e.key === "Enter") e.currentTarget.blur()
         if (e.key === "Escape") setValue(initial)
       }}
-      className="h-7 min-w-0 flex-1 rounded-sm bg-transparent px-2 text-body font-medium outline-none hover:bg-accent focus:bg-background focus:ring-1 focus:ring-ring"
+      className="h-7 min-w-0 flex-1 rounded-sm bg-transparent px-2 text-body font-medium hover:bg-accent focus:bg-background focus-inset"
     />
   )
 }
@@ -469,8 +469,8 @@ function AddLabels({ group, groups, known, onChange }: { group: LabelGroup; grou
           {t("Add labels")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-72 p-0" align="start">
-        <label className="m-1.5 flex h-7 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
+      <PopoverContent aria-label={t("Add labels")} className="flex w-72 flex-col p-0" align="start">
+        <label className="m-1.5 flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
           <Search className="size-3.5 shrink-0" />
           <input
             autoFocus
@@ -481,7 +481,7 @@ function AddLabels({ group, groups, known, onChange }: { group: LabelGroup; grou
             className="w-full min-w-0 bg-transparent text-small text-foreground outline-none placeholder:text-faint-foreground"
           />
         </label>
-        <div className="max-h-72 overflow-y-auto px-1 pb-1">
+        <div className="min-h-0 max-h-72 overflow-y-auto overscroll-contain px-1 pb-1">
           {known.isPending ? (
             <div className="flex justify-center py-4">
               <Spinner />
@@ -505,12 +505,12 @@ function AddLabels({ group, groups, known, onChange }: { group: LabelGroup; grou
                   aria-pressed={on}
                   disabled={!!other}
                   onClick={() => onChange(on ? group.labels.filter((n) => n !== l.name) : [...group.labels, l.name])}
-                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-small hover:bg-accent focus-visible:bg-accent disabled:hover:bg-transparent"
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-small hover:bg-accent focus-inset focus-visible:bg-accent disabled:hover:bg-transparent"
                 >
                   <Check className={cn("size-3.5 shrink-0", !on && "invisible")} />
                   <Dot label={l} />
-                  <span className={cn("shrink-0", on && "font-medium", other && "text-faint-foreground")}>{l.name}</span>
-                  <span className="min-w-0 truncate text-caption text-faint-foreground">{other ? t("In “{group}”", { group: other.name }) : l.description}</span>
+                  <span className={cn("min-w-0 wrap-anywhere", on && "font-medium", other && "text-faint-foreground")}>{l.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-caption text-faint-foreground">{other ? t("In “{group}”", { group: other.name }) : l.description}</span>
                 </button>
               )
             })

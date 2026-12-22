@@ -38,6 +38,17 @@ export function ConfirmDialog({
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const focus = useReturnFocus(open)
+  // Radix loops Tab between tabbable children. Include the text only when it needs scrolling.
+  const [body, setBody] = React.useState<HTMLDivElement | null>(null)
+  React.useLayoutEffect(() => {
+    if (!body) return
+    const observer = new ResizeObserver(() => {
+      body.tabIndex = body.scrollHeight > body.clientHeight ? 0 : -1
+    })
+    observer.observe(body)
+    for (const child of body.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [body, error])
 
   React.useEffect(() => {
     if (open) setError(null)
@@ -65,22 +76,24 @@ export function ConfirmDialog({
           className={cn(
             // Centred by layout, not translate(-50%): a box at a fractional offset blurs its text in WebKit (see Dialog).
             "fixed inset-0 z-(--z-overlay) m-auto h-fit w-[calc(100vw-2rem)] max-w-[400px]",
-            "rounded-xl bg-popover p-5 shadow-overlay",
+            "flex max-h-[calc(100dvh-2rem)] flex-col wrap-anywhere rounded-xl bg-popover p-5 shadow-overlay",
             "data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
           )}
         >
-          <AlertPrimitive.Title className="text-heading font-semibold">{title}</AlertPrimitive.Title>
-          {description ? (
-            <AlertPrimitive.Description className="mt-1.5 text-body text-muted-foreground">{description}</AlertPrimitive.Description>
-          ) : (
-            <AlertPrimitive.Description className="sr-only">{title}</AlertPrimitive.Description>
-          )}
-          {error && (
-            <Callout tone="danger" className="mt-3">
-              {error}
-            </Callout>
-          )}
-          <div className="mt-5 flex justify-end gap-2 max-sm:[&>*]:flex-1">
+          <div ref={setBody} className="min-h-0 overflow-y-auto overscroll-contain">
+            <AlertPrimitive.Title className="text-heading font-semibold">{title}</AlertPrimitive.Title>
+            {description ? (
+              <AlertPrimitive.Description className="mt-1.5 text-body text-muted-foreground">{description}</AlertPrimitive.Description>
+            ) : (
+              <AlertPrimitive.Description className="sr-only">{title}</AlertPrimitive.Description>
+            )}
+            {error && (
+              <Callout tone="danger" className="mt-3">
+                {error}
+              </Callout>
+            )}
+          </div>
+          <div className="mt-5 flex shrink-0 justify-end gap-2 max-sm:[&>*]:flex-1">
             <AlertPrimitive.Cancel asChild>
               <Button variant="secondary" disabled={pending}>
                 {cancelLabel}

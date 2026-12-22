@@ -36,7 +36,8 @@ export function Segmented<T extends string>({
           key={o.value}
           value={o.value}
           className={cn(
-            "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 font-medium text-muted-foreground",
+            // options 2px apart on a 2px track: the ring goes inside
+            "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 font-medium text-muted-foreground focus-inset",
             "transition-colors duration-(--duration-fast) hover:text-foreground",
             "data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:ring-1 data-[state=on]:ring-border",
             "[&_svg]:size-4",

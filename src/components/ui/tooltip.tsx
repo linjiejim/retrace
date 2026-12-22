@@ -28,23 +28,51 @@ export function Tooltip({
   content,
   children,
   side = "top",
+  collisionBoundary,
   ...props
 }: Omit<React.ComponentProps<typeof TooltipPrimitive.Root>, "children"> & {
   content: React.ReactNode
   children: React.ReactNode
   side?: "top" | "right" | "bottom" | "left"
+  /** Optional panel to stay inside. The portal still escapes clipping ancestors. */
+  collisionBoundary?: React.ComponentProps<typeof TooltipPrimitive.Content>["collisionBoundary"]
 }) {
   const hasProvider = React.useContext(HasProvider)
+  // Radix flips left ↔ right. A full-width trigger may leave neither side
+  // readable. Only observe an open sideways tip, and try above/below once per opening.
+  const sideways = side === "left" || side === "right"
+  const [node, setNode] = React.useState<HTMLDivElement | null>(null)
+  const [vertical, setVertical] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!node) {
+      setVertical(false)
+      return
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (node.scrollWidth > node.clientWidth || (width < 6 * parseFloat(getComputedStyle(node).fontSize) && height > width)) {
+        setVertical(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [node])
   const tip = (
     <TooltipPrimitive.Root {...props}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={usePortalContainer()}>
         <TooltipPrimitive.Content
-          side={side}
+          ref={sideways ? setNode : undefined}
+          side={sideways && vertical ? "top" : side}
           sideOffset={6}
+          collisionBoundary={collisionBoundary}
           collisionPadding={8}
+          hideWhenDetached
+          tabIndex={-1}
           className={cn(
-            "z-(--z-overlay) max-w-xs rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground",
+            "z-(--z-overlay) rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground",
+            "max-w-[min(var(--container-xs),var(--radix-tooltip-content-available-width,20rem))] max-h-(--radix-tooltip-content-available-height) overflow-y-auto wrap-anywhere",
             "data-[state=delayed-open]:animate-fade-in data-[state=instant-open]:animate-fade-in data-[state=closed]:animate-fade-out",
           )}
         >
