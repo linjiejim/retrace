@@ -56,7 +56,7 @@ const T = {
   "ro.never": ["never", "从不"],
   "ro.fetch": ["remote-tracking branches only · can be off · a PR's missing commits as objects, no refs", "只更新远程分支 · 可关闭 · PR 缺的提交只取对象，不建 ref"],
   "ro.remove": ["merged worktrees & branches, with their settings · after you confirm · Undo for branches · their copy on origin only if you tick it", "已合并的 worktree 和分支（连同设置）· 你确认后 · 分支可撤销 · 勾选才删 origin 上的那份"],
-  "ro.labels": ["an issue's or PR's labels, as you tick them · nothing else on GitHub", "issue 和 PR 的标签，你勾了才改 · GitHub 上别的都不写"],
+  "ro.labels": ["change labels, close or reopen issues and pull requests · only when you ask", "改标签、关闭或重新打开 issue 和 PR · 只在你操作时写入"],
   "gallery.title": ["Look <span>closer.</span>", "再<span>近一点看。</span>"],
   "g.worktrees": ["Worktrees", "worktree"],
   "g.files": ["Files & README", "文件与 README"],
@@ -64,7 +64,7 @@ const T = {
   "g.settings": ["Settings", "设置"],
   "keys.title": ["Keyboard first. <span>Try it.</span>", "键盘优先，<span>试试看。</span>"],
   "keys.lede": ["Press a key below — or on your keyboard.", "点下面的键，或者直接按键盘。"],
-  "dl.title": ["Retrace <span class=\"version\">v0.10.0</span>", "Retrace <span class=\"version\">v0.10.0</span>"],
+  "dl.title": ["Retrace <span class=\"version\">v0.11.0</span>", "Retrace <span class=\"version\">v0.11.0</span>"],
   "dl.lede": ["Free and open source. macOS 13 or later.", "免费开源，macOS 13 及以上。"],
   "dl.latest": ["Download the latest release", "下载最新版本"],
   "dl.note": [
