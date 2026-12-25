@@ -1272,7 +1272,7 @@ export function IssuePane({ close }: { close: React.ReactNode }) {
       {n === null ? (
         <Hint>{t("Pick an issue")}</Hint>
       ) : (
-        <div className="selectable min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+        <div data-gallery className="selectable min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
           {issue && (
             <h2 className="text-heading font-semibold [overflow-wrap:anywhere]">
               {issue.title} <span className="font-normal text-faint-foreground">#{issue.number}</span>

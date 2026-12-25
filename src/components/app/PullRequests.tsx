@@ -274,7 +274,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
   const whenLabel = pr.state === "merged" ? t("Merged {time}", { time: when ? ago(when) : "" }) : pr.state === "closed" ? t("Closed {time}", { time: when ? ago(when) : "" }) : t("Updated {time}", { time: when ? ago(when) : "" })
 
   return (
-    <div className={cn("selectable overflow-y-auto px-3 py-2", fill ? "min-h-0 flex-1" : "max-h-[40%] shrink-0 border-b")}>
+    <div data-gallery className={cn("selectable overflow-y-auto px-3 py-2", fill ? "min-h-0 flex-1" : "max-h-[40%] shrink-0 border-b")}>
       <div className="flex items-start gap-1">
         {foldable && (
           <Tooltip content={showBody ? t("Hide the description and comments") : t("Show the description and comments")}>

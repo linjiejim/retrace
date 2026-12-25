@@ -1,14 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { formatBytes } from "@/lib/format"
-import { isMarkdown, isSvg } from "@/lib/filetype"
+import { isImage, isMarkdown, isSvg } from "@/lib/filetype"
+import { openImages, type ViewImage } from "@/lib/image-view"
+import { queryClient } from "@/lib/query"
 import { prefs, ui, useStore } from "@/lib/store"
-import type { FileChange, FileContent, Target } from "@/lib/types"
+import type { FileChange, FileContent, FileList, Target } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { t } from "@/lib/i18n"
-import { useFileContent } from "@/hooks/queries"
+import { fileContentQuery, targetKey, useFileContent } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
+import { zoomable } from "./ImageViewer"
 
 const TextPreview = lazy(() => import("./DiffViews").then((m) => ({ default: m.TextPreview })))
 const Markdown = lazy(() => import("./Markdown"))
@@ -27,6 +30,46 @@ function Loading() {
 
 const dataUrl = (c: FileContent) => `data:${c.mime};base64,${c.data}`
 
+/** One version of an image file, for the viewer: read when it's shown there (or taken from what the page has). */
+function viewImage(projectId: string, target: Target, path: string, side: "new" | "old" = "new", oldPath: string | null = null, label?: string): ViewImage {
+  return {
+    name: label ? `${path} · ${label}` : path,
+    load: async () => {
+      const c = await queryClient.fetchQuery(fileContentQuery(projectId, target, path, side, oldPath))
+      if (c?.tooLarge) throw new Error(t("Images over 8 MB aren't previewed."))
+      if (!c?.data || !c.mime) throw new Error(t("This file can't be previewed."))
+      return dataUrl(c)
+    },
+  }
+}
+
+const folder = (path: string) => path.slice(0, path.lastIndexOf("/") + 1)
+
+/** Opens an image file large, with the other images of its folder in the same version. */
+function openFileImage(projectId: string, target: Target, path: string, from: HTMLElement) {
+  const listed = queryClient.getQueryData<FileList>(["files", projectId, targetKey(target)])?.paths ?? []
+  const near = listed.filter((p) => isImage(p) && folder(p) === folder(path)).sort((a, b) => a.localeCompare(b))
+  const paths = near.includes(path) ? near : [path]
+  openImages(
+    paths.map((p) => viewImage(projectId, target, p)),
+    paths.indexOf(path),
+    from,
+  )
+}
+
+/** Opens one side of a changed image large, with every changed image's before and after to page through. */
+function openChangedImage(projectId: string, target: Target, images: FileChange[], path: string, side: "new" | "old", from: HTMLElement) {
+  const all = images.flatMap((f) => [
+    ...(f.status === "added" || f.status === "untracked" ? [] : [{ f, side: "old" as const }]),
+    ...(f.status === "deleted" ? [] : [{ f, side: "new" as const }]),
+  ])
+  openImages(
+    all.map((x) => viewImage(projectId, target, x.f.path, x.side, x.side === "old" ? x.f.oldPath : null, x.f.status === "deleted" ? t("Deleted") : x.f.status === "added" || x.f.status === "untracked" ? t("Added") : x.side === "old" ? t("Before") : t("After"))),
+    all.findIndex((x) => x.f.path === path && x.side === side),
+    from,
+  )
+}
+
 /** A file of the selected version: highlighted text, an image, or rendered Markdown. */
 export function FilePreview({ projectId, target, path }: { projectId: string; target: Target; path: string }) {
   const content = useFileContent(projectId, target, path)
@@ -36,7 +79,7 @@ export function FilePreview({ projectId, target, path }: { projectId: string; ta
   const c = content.data
   if (!c) return <StateView size="sm" kind="empty" title={t("Not in this version")} description={t("Pick another commit, or another file on the left.")} />
   if (c.tooLarge) return <StateView size="sm" kind="empty" title={t("File too large")} description={t("{size}, over the preview limit.", { size: formatBytes(c.size) })} />
-  if (c.data && c.mime && (!isSvg(path) || rendered || c.text == null)) return <ImageView src={dataUrl(c)} size={c.size} />
+  if (c.data && c.mime && (!isSvg(path) || rendered || c.text == null)) return <ImageView src={dataUrl(c)} size={c.size} name={path} onOpen={(from) => openFileImage(projectId, target, path, from)} />
   if (c.text == null) return <StateView size="sm" kind="empty" title={t("Binary file")} description={t("{size}, can't be previewed.", { size: formatBytes(c.size) })} />
   return (
     <Suspense fallback={<Loading />}>
@@ -45,7 +88,7 @@ export function FilePreview({ projectId, target, path }: { projectId: string; ta
   )
 }
 
-function ImageView({ src, size, label, className }: { src: string; size: number; label?: string; className?: string }) {
+function ImageView({ src, size, name, label, className, onOpen }: { src: string; size: number; name: string; label?: string; className?: string; onOpen: (from: HTMLElement) => void }) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const tiny = !!dims && dims.w <= 64 && dims.h <= 64
   return (
@@ -55,9 +98,10 @@ function ImageView({ src, size, label, className }: { src: string; size: number;
           src={src}
           alt=""
           draggable={false}
+          {...zoomable(name, onOpen)}
           onLoad={(e) => setDims({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           // Icons are shown at least 128px wide, without blurring.
-          className={cn("bg-checker max-h-full max-w-full rounded-xs object-contain ring-1 ring-border", tiny && "min-w-32 [image-rendering:pixelated]")}
+          className={cn("bg-checker max-h-full max-w-full cursor-zoom-in rounded-xs object-contain ring-1 ring-border", tiny && "min-w-32 [image-rendering:pixelated]")}
         />
       </div>
       <figcaption className="shrink-0 text-center text-caption tabular text-faint-foreground">
@@ -69,8 +113,11 @@ function ImageView({ src, size, label, className }: { src: string; size: number;
   )
 }
 
-/** A changed image: before and after, side by side or stacked like the diff. */
-export function ImageCompare({ projectId, target, change }: { projectId: string; target: Target; change: FileChange }) {
+/**
+ * A changed image: before and after, side by side or stacked like the diff. `images`: every changed
+ * image, which opening one large pages through.
+ */
+export function ImageCompare({ projectId, target, change, images }: { projectId: string; target: Target; change: FileChange; images: FileChange[] }) {
   const old = useFileContent(projectId, target, change.path, "old", change.oldPath)
   const neu = useFileContent(projectId, target, change.path, "new")
   const diffStyle = useStore(prefs, (s) => s.diffStyle)
@@ -86,7 +133,15 @@ export function ImageCompare({ projectId, target, change }: { projectId: string;
   return (
     <div className={cn("grid h-full min-h-0", sides.length === 2 && (diffStyle === "split" ? "grid-cols-2 divide-x" : "grid-rows-2 divide-y"))}>
       {sides.map((s) => (
-        <ImageView key={s.label} src={dataUrl(s.c)} size={s.c.size} label={sides.length === 2 ? (s.label === "before" ? t("Before") : t("After")) : s.label === "before" ? t("Deleted") : t("Added")} className="min-h-0" />
+        <ImageView
+          key={s.label}
+          src={dataUrl(s.c)}
+          size={s.c.size}
+          name={change.path}
+          onOpen={(from) => openChangedImage(projectId, target, images, change.path, s.label === "before" ? "old" : "new", from)}
+          label={sides.length === 2 ? (s.label === "before" ? t("Before") : t("After")) : s.label === "before" ? t("Deleted") : t("Added")}
+          className="min-h-0"
+        />
       ))}
     </div>
   )
@@ -111,7 +166,7 @@ export function ImageStrip({ projectId, target, images }: { projectId: string; t
           </div>
           <div className="h-[240px]">
             <WhenVisible>
-              <ImageCompare projectId={projectId} target={target} change={c} />
+              <ImageCompare projectId={projectId} target={target} change={c} images={images} />
             </WhenVisible>
           </div>
         </section>
