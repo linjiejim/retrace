@@ -102,10 +102,12 @@ function Viewer() {
   const img = size && size.src === src ? size.size : null
   const vector = !!src?.startsWith("data:image/svg")
   const fit = img && room ? fitScale(img, room, vector) : 1
-  const place: Place = moved && moved.src === src && img && room ? clampPlace({ ...moved.place, scale: Math.max(fit, moved.place.scale) }, img, room) : { scale: fit, x: 0, y: 0 }
+  const placeOf = (m: typeof moved): Place => (m && m.src === src && img && room ? clampPlace({ ...m.place, scale: Math.max(fit, m.place.scale) }, img, room) : { scale: fit, x: 0, y: 0 })
+  const place = placeOf(moved)
   const zoomed = place.scale > fit * 1.01
+  // From where it is by then, not as last drawn: a pinch or a wheel can come several times a frame.
   const go = (next: (p: Place, img: Size, room: Size) => Place) => {
-    if (src && img && room) setMoved({ src, place: next(place, img, room) })
+    if (src && img && room) setMoved((m) => ({ src, place: next(placeOf(m), img, room) }))
   }
   /** A point in the window, from the middle of the room. */
   const from = (e: { clientX: number; clientY: number }) => {
