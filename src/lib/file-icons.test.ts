@@ -13,6 +13,12 @@ describe("file icons", () => {
     expect(fileType("vite.config.ts").kind).toBe("config")
   })
 
+  it("shows what agents work by as one kind, before anything else a name says", () => {
+    expect(fileType("AGENTS.md")).toEqual({ kind: "agent", tone: "primary", letters: "AG" })
+    expect(fileType(".claude/settings.json").kind).toBe("agent")
+    expect(fileType("docs/README.md").kind).toBe("readme")
+  })
+
   it("falls back to the extension, then to a plain file", () => {
     expect(fileType("src/App.tsx")).toEqual({ kind: "react", tone: "primary", letters: "TX" })
     expect(fileType("a/b.RS").letters).toBe("RS")

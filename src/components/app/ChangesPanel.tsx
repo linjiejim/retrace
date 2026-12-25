@@ -33,7 +33,7 @@ export const STATUS_TONE: Record<FileChange["status"], string> = {
 }
 
 /** A file in the files view, with its change when the selected version touched it. */
-interface FileItem extends Pathed {
+export interface FileItem extends Pathed {
   change?: FileChange
 }
 
@@ -82,7 +82,7 @@ export function ChangesPanel() {
   )
 }
 
-function ListSkeleton() {
+export function ListSkeleton() {
   const shown = useDelayedFlag(true)
   if (!shown) return null
   return (
@@ -102,7 +102,7 @@ function Toolbar({ children }: { children: React.ReactNode }) {
   return <div className="flex h-8 shrink-0 items-center gap-1 border-b pl-3 pr-2 text-caption text-muted-foreground">{children}</div>
 }
 
-function FoldButton({ allClosed, onFold }: { allClosed: boolean; onFold: (open: boolean) => void }) {
+export function FoldButton({ allClosed, onFold }: { allClosed: boolean; onFold: (open: boolean) => void }) {
   return (
     <IconButton label={allClosed ? t("Expand all") : t("Collapse all")} size="icon-sm" onClick={() => onFold(allClosed)}>
       {allClosed ? <ChevronsUpDown /> : <ChevronsDownUp />}
@@ -111,7 +111,7 @@ function FoldButton({ allClosed, onFold }: { allClosed: boolean; onFold: (open: 
 }
 
 /** ↑↓ walk the visible files; → from the graph enters the list and opens the diff. */
-function useFileNav(paths: string[], current: string | null, open: (path: string) => void) {
+export function useFileNav(paths: string[], current: string | null, open: (path: string) => void) {
   // The diff panel steps through files in the order shown here.
   useEffect(() => {
     ui.set({ fileOrder: paths })
@@ -243,20 +243,52 @@ function ChangesList({ files, tree: worktree }: { files: FileChange[]; tree?: st
   )
 }
 
-function toggled(set: Set<string>, key: string): Set<string> {
+export function toggled(set: Set<string>, key: string): Set<string> {
   const next = new Set(set)
   if (next.has(key)) next.delete(key)
   else next.add(key)
   return next
 }
 
-function StatusLetter({ status }: { status: FileChange["status"] }) {
+export function StatusLetter({ status }: { status: FileChange["status"] }) {
   return <span className={cn("w-3.5 shrink-0 text-center font-mono text-caption font-semibold", STATUS_TONE[status])}>{STATUS_LETTER[status]}</span>
 }
 
 // ---------- files ----------
 
-const README = /^readme(\.(md|markdown|txt|rst))?$/i
+export const README = /^readme(\.(md|markdown|txt|rst))?$/i
+
+/**
+ * A version's files as a tree with its folders closed, or, filtered, a flat list of the matches.
+ * The folders down to `current` open when it changes.
+ */
+export function useFileTree(files: string[] | undefined, changes: FileChange[] | undefined, query: string, current: string | null) {
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const q = query.trim().toLowerCase()
+  const byPath = useMemo(() => new Map((changes ?? []).map((c) => [c.path, c])), [changes])
+  const items: FileItem[] = useMemo(() => {
+    const paths = files ?? []
+    return (q ? paths.filter((p) => p.toLowerCase().includes(q)) : paths).map((path) => ({ path, change: byPath.get(path) }))
+  }, [files, q, byPath])
+  const tree = useMemo(() => (q ? [] : buildTree(items)), [items, q])
+  const folders = useMemo(() => folderPaths(tree), [tree])
+  // Filtering turns the tree into a flat list of matches, each with its folder.
+  const rows: VisibleRow<FileItem>[] = useMemo(
+    () => (q ? items.map((file) => ({ node: { kind: "file", name: file.path.split("/").pop() ?? file.path, file }, depth: 0 })) : visibleRows(tree, (p) => expanded.has(p))),
+    [items, tree, q, expanded],
+  )
+  // Reveal the previewed file: open its folders.
+  useEffect(() => {
+    if (!current || !current.includes("/")) return
+    const parts = current.split("/").slice(0, -1)
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      parts.forEach((_, i) => next.add(parts.slice(0, i + 1).join("/")))
+      return next.size === prev.size ? prev : next
+    })
+  }, [current])
+  return { q, items, rows, folders, expanded, setExpanded }
+}
 
 /** Every file in the selected version: on disk for uncommitted work, the commit's tree for a commit. */
 function FilesView({ projectId, target, changes, headLabel }: { projectId: string; target: Target; changes: FileChange[] | undefined; headLabel: string }) {
@@ -264,21 +296,8 @@ function FilesView({ projectId, target, changes, headLabel }: { projectId: strin
   const preview = useStore(ui, (s) => s.preview)
   const diffOpen = useStore(ui, (s) => s.diffOpen)
   const [query, setQuery] = useState("")
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const q = query.trim().toLowerCase()
-  const byPath = useMemo(() => new Map((changes ?? []).map((c) => [c.path, c])), [changes])
-  const items: FileItem[] = useMemo(() => {
-    const paths = files.data?.paths ?? []
-    return (q ? paths.filter((p) => p.toLowerCase().includes(q)) : paths).map((path) => ({ path, change: byPath.get(path) }))
-  }, [files.data, q, byPath])
-  const tree = useMemo(() => (q ? [] : buildTree(items)), [items, q])
-  const folders = useMemo(() => folderPaths(tree), [tree])
+  const { q, items, rows, folders, expanded, setExpanded } = useFileTree(files.data?.paths, changes, query, preview)
   const isOpen = (p: string) => expanded.has(p)
-  // Filtering turns the tree into a flat list of matches, each with its folder.
-  const rows: VisibleRow<FileItem>[] = useMemo(
-    () => (q ? items.map((file) => ({ node: { kind: "file", name: file.path.split("/").pop() ?? file.path, file }, depth: 0 })) : visibleRows(tree, (p) => expanded.has(p))),
-    [items, tree, q, expanded],
-  )
   const paths = useMemo(() => rows.flatMap((r) => (r.node.kind === "file" ? [r.node.file.path] : [])), [rows])
   useFileNav(paths, preview, openPreview)
 
@@ -288,17 +307,6 @@ function FilesView({ projectId, target, changes, headLabel }: { projectId: strin
     const readme = files.data.paths.find((p) => !p.includes("/") && README.test(p))
     if (readme) ui.set({ preview: readme })
   }, [diffOpen, preview, files.data])
-
-  // Reveal the previewed file: open its folders.
-  useEffect(() => {
-    if (!preview || !preview.includes("/")) return
-    const parts = preview.split("/").slice(0, -1)
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      parts.forEach((_, i) => next.add(parts.slice(0, i + 1).join("/")))
-      return next.size === prev.size ? prev : next
-    })
-  }, [preview])
 
   // Which version the tree is: always in sight, the files of a commit and those on disk look alike.
   const version =
@@ -371,7 +379,7 @@ function FilesView({ projectId, target, changes, headLabel }: { projectId: strin
 
 // ---------- rows ----------
 
-function TreeRows<T extends Pathed>({
+export function TreeRows<T extends Pathed>({
   rows,
   selected,
   isOpen,
@@ -383,6 +391,8 @@ function TreeRows<T extends Pathed>({
   footer,
   worktree,
   gone,
+  marked,
+  groups,
 }: {
   rows: VisibleRow<T>[]
   selected: string | null
@@ -397,6 +407,10 @@ function TreeRows<T extends Pathed>({
   worktree?: string
   /** Files that aren't on disk (deleted by this change): nothing to show or open. */
   gone?: (file: T) => boolean
+  /** Files that stand out: their names in the accent colour. */
+  marked?: (file: T) => boolean
+  /** The folder rows are headings of groups, not folders: this is what follows a heading's name. */
+  groups?: (path: string) => React.ReactNode
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   /** The row the right-click menu is for. */
@@ -430,6 +444,15 @@ function TreeRows<T extends Pathed>({
               const { node, depth } = rows[vi.index]
               const style = { transform: `translateY(${vi.start}px)`, paddingLeft: 12 + depth * 14 }
               const base = "absolute inset-x-0 top-0 flex h-[26px] items-center gap-1.5 whitespace-nowrap pr-3 text-small"
+              if (node.kind === "folder" && groups) {
+                return (
+                  <div key={"g:" + node.path} style={style} className={cn(base, "font-medium text-muted-foreground hover:bg-accent")} onClick={() => onFolder(node.path)}>
+                    <ChevronRight className={cn("size-3.5 shrink-0 text-faint-foreground transition-transform duration-(--duration-fast)", isOpen(node.path) && "rotate-90")} />
+                    <span className="min-w-0 truncate">{node.name}</span>
+                    {groups(node.path)}
+                  </div>
+                )
+              }
               if (node.kind === "folder") {
                 return (
                   <div key={"d:" + node.path} data-path={node.path} style={style} className={cn(base, "text-muted-foreground hover:bg-accent", menu?.path === node.path && "ring-1 ring-inset ring-ring")} onClick={() => onFolder(node.path)}>
@@ -445,7 +468,7 @@ function TreeRows<T extends Pathed>({
                   <div data-path={f.path} data-gone={gone?.(f) || undefined} style={style} className={cn(base, selected === f.path ? "bg-selected" : "hover:bg-accent", menu?.path === f.path && "ring-1 ring-inset ring-ring")} onClick={() => onFile(f)}>
                     <span className="w-3.5 shrink-0" />
                     <FileIcon path={f.path} theme={icons} />
-                    <span className="min-w-0 flex-1 truncate">{renderName(f, node.name)}</span>
+                    <span className={cn("min-w-0 flex-1 truncate", marked?.(f) && "font-medium text-primary")}>{renderName(f, node.name)}</span>
                     {renderEnd(f)}
                   </div>
                 </Tooltip>

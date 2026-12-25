@@ -17,6 +17,10 @@ interface PanelInfo extends Edges {
 const PanelContext = createContext<PanelInfo>({ id: "graph", top: true, left: true, editable: true })
 export const usePanel = () => useContext(PanelContext)
 
+const INSIDE: PanelInfo = { id: "diff", top: false, left: false, editable: false }
+/** A part inside a view with a `PanelHeader` of its own: a plain one, no grip, no title bar. */
+export const InsidePanel = ({ children }: { children: ReactNode }) => <PanelContext.Provider value={INSIDE}>{children}</PanelContext.Provider>
+
 /** A view's name, as shown: the built-in ones through t(), a host's as the host gave it. */
 const titleOf = (id: PanelId) => (isBuiltin(id) ? t(PANEL_TITLE[id]) : (hostView(id)?.title ?? id))
 
@@ -72,13 +76,16 @@ export function PanelHeader({ children, className }: { children?: ReactNode; cla
   const { id, top, left, editable } = usePanel()
   // In a host's shell its sidebar has the window's corner (the traffic lights and the logo).
   const corner = top && left && !shell()
+  // With no grip in front (a host's shell, focus mode) the content starts where the rows under it do:
+  // the graph's sections over its second row's first icon (20px), the others over their list (12px).
+  const start = editable ? "pl-0.5" : id === "graph" ? "pl-5" : "pl-3"
   return (
     <div
       data-tauri-drag-region={top || undefined}
       className={cn(
         "group/header @container/header flex min-w-0 shrink-0 items-center gap-1 overflow-hidden border-b pr-2",
         top ? "h-[38px]" : "h-[34px]",
-        corner ? "pl-[74px]" : "pl-0.5",
+        corner ? "pl-[74px]" : start,
         className,
       )}
     >

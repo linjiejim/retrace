@@ -63,17 +63,22 @@ export interface UiState {
   /** The issue and the workflow run picked in their sections (the pull request is the PR tab). */
   issue: number | null
   run: number | null
+  /** The file shown in the Files section, per project. */
+  filesAt: Record<string, string>
+  /** The worktree whose files that section shows, per project; the main one unless picked. */
+  filesTree: Record<string, string>
+  /** Notes can be written on the file shown in the Files section. */
+  noting: boolean
   /** What is picked in each host section (its row's key), for the current project. */
   picks: Record<string, string>
   /** ↑ / ↓ in the PR section: the row to open with → or Enter (opening each would read and fetch it). */
   prCursor: number | null
-  /** The filter typed in a GitHub section. */
+  /** The filter typed in a GitHub section or in Files. */
   ghQuery: string
 }
 
-/** The four built-in sections, or a host app's own (its `ExtSection.id`). */
-/** `home`: the project at a glance, first and where a project opens. */
-export type Section = "home" | "commits" | GhSection | (string & {})
+/** The built-in sections, or a host app's own (its `ExtSection.id`). `home`: the project at a glance, first and where a project opens. */
+export type Section = "home" | "files" | "commits" | GhSection | (string & {})
 
 export const isGhSection = (s: string): s is GhSection => s === "issues" || s === "prs" || s === "actions"
 
@@ -84,6 +89,10 @@ export interface Prefs {
   listMode: "tree" | "list"
   /** Left of the diff: this selection's changes, or every file in the selected version. */
   changesMode: "changes" | "files"
+  /** The Files section lists only the files agents work by (lib/agent-files.ts). */
+  agentFilesOnly: boolean
+  /** Width of the Files section's tree. */
+  filesWidth: number
   /** Markdown and SVG previews: rendered, or their source. */
   rendered: boolean
   /** The selected commit's message body above the diff (folded away when false). */
@@ -146,11 +155,15 @@ export type FileIconTheme = "minimal" | "outline" | "color" | "letters"
 // v3: the default layout changed (two columns) and presets went away; v2 keeps everything but the layout.
 const PREFS_KEY = "retrace.ui.v3"
 const OLD_PREFS_KEY = "retrace.ui.v2"
+/** The Files section's tree, until its edge is dragged. */
+export const FILES_WIDTH = 300
 const defaults: Prefs = {
   diffStyle: "split",
   diffView: "file",
   listMode: "tree",
   changesMode: "changes",
+  agentFilesOnly: false,
+  filesWidth: FILES_WIDTH,
   rendered: true,
   commitBody: true,
   commitsView: "list",
@@ -246,6 +259,9 @@ export const ui = createStore<UiState>({
   detailOpen: {},
   issue: null,
   run: null,
+  filesAt: {},
+  filesTree: {},
+  noting: false,
   picks: {},
   prCursor: null,
   ghQuery: "",

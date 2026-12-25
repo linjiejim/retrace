@@ -83,7 +83,7 @@ function branchOf(id: string, ov: Overview | undefined): string | undefined {
 }
 
 /** A project as the context names it: its name, and its GitHub `owner/name` and address when it has a GitHub remote. */
-function projectOf(id: string): NonNullable<SelectionContext["project"]> {
+export function projectOf(id: string): NonNullable<SelectionContext["project"]> {
   const ov = cached<Overview>(["overview", id])
   const webUrl = ov?.webUrl ?? cached<ProjectSummary>(["summary", id])?.webUrl ?? null
   const name = ov?.project.name ?? cached<Project[]>(["projects"])?.find((p) => p.id === id)?.name ?? id.split("/").pop() ?? id

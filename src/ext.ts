@@ -48,12 +48,14 @@ export interface RetraceExtensions {
    * settings on the host's page (`RetraceSettings`). See `ExtShell`.
    */
   shell?: ExtShell
-  /** Sections of the graph area after Home · Commits · Issues · PRs · Actions, on ⌘6 onwards (menu bar's View menu and the page). */
+  /** Sections of the graph area after Home · Files · Commits · Issues · PRs · Actions, on ⌘7 onwards (menu bar's View menu and the page). */
   sections?: ExtSection[]
   /** A mark at the right end of each row in the projects list (hidden while the row is hovered, like its others). */
   projectBadge?: ComponentType<{ project: ExtProject }>
   /** Buttons after "Copy as task" on an issue's detail and a failed run's, and on a pull request's card. */
   taskActions?: TaskAction[]
+  /** Where the notes written in the Files section go: its button beside them, in place of "Copy notes" (which moves into their list). */
+  noteAction?: NoteAction
   /**
    * Views of the host's own, in the window's layout like the built-in four: docked anywhere by the
    * grip on their header, resized by the dividers, kept in the saved layout. A new one goes in as
@@ -149,6 +151,24 @@ export interface TaskAction {
  */
 export type TaskSubject = SelectionContext & { kind: "issue" | "pr" | "run"; project: NonNullable<SelectionContext["project"]> }
 
+/** The host's button on the notes written in the Files section. */
+export interface NoteAction {
+  /** The button's text, as shown (the host translates it). */
+  label: string
+  icon?: ReactNode
+  run: (subject: NoteSubject) => void
+}
+
+/** The notes on one worktree's files, as they are when the button is pressed. */
+export interface NoteSubject {
+  project: NonNullable<SelectionContext["project"]>
+  /** All of them as Markdown: what the line numbers are of, then each file with its notes, their lines and the text there. */
+  text: string
+  notes: { id: string; path: string; lines: [number, number] | null; text: string }[]
+  /** These got where they were going (by id): takes them away. Call it once that's certain; until then they stay. */
+  done: (ids: string[]) => void
+}
+
 /** A project as a host section sees it: its folder (the id) and its GitHub `owner/name` (null without a GitHub remote, or not read yet). */
 export interface ExtProjectRef {
   id: string
@@ -166,7 +186,7 @@ export interface ExtProject extends ExtProjectRef {
  * it, ↑ / ↓ (j / k) step through `keys`, → and Enter open the detail, ⌘D toggles it, F focuses it.
  */
 export interface ExtSection {
-  /** Unique, and not one of the built-in four: also `RetraceContext.section` while it's shown. */
+  /** Unique, and not one of the built-in ones: also `RetraceContext.section` while it's shown. */
   id: string
   /** The tab's text, as shown (the host translates it). */
   label: string
@@ -206,7 +226,7 @@ export { currentContext, subscribeContext } from "@/lib/context"
 
 /**
  * Jumps, for a host's own buttons. `selectProject`: a project, as clicking it in the projects list
- * does. `showSection`: a section, as ⌘1–⌘6 do (false when the project hasn't it: a toast says so).
+ * does. `showSection`: a section, as ⌘1–⌘7 do (false when the project hasn't it: a toast says so).
  * `showItem`: a host section's row, picked with its detail open. `showPr`: a pull request of this
  * project in the PR section. `showBranch`: a branch's commits (its worktree's tab, or a branch tab;
  * false when the project hasn't the branch, locally or on a remote).

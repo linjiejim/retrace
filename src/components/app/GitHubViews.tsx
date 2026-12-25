@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useIsFetching, useQueries } from "@tanstack/react-query"
-import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, FolderGit2, GitCommitHorizontal, GitPullRequest, House, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
+import { ChevronRight, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink, Files, FolderGit2, GitCommitHorizontal, GitPullRequest, House, MessageSquare, RefreshCw, Search, Tag, Workflow, X, type LucideIcon } from "lucide-react"
 import { api } from "@/lib/api"
 import {
   activePrs,
@@ -112,7 +112,7 @@ function useShownPr(projectId: string | null) {
 // ---------- the section tabs ----------
 
 /**
- * The graph area's title row: which section the area shows (the four, or just the commits without
+ * The graph area's title row: which section the area shows (all of them, or the first three without
  * GitHub, then a host app's own), with what needs a look.
  */
 export function SectionTabs({ projectId, overview, section, hosts }: { projectId: string; overview: Overview; section: Section; hosts: ExtSection[] }) {
@@ -124,6 +124,8 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
   const red = trunkRuns?.state === "ok" ? failingOnTrunk(trunkRuns.items, overview.trunk?.name ?? null) : []
   const items: { id: Section; icon: LucideIcon; label: string; key: string; count: number | null }[] = [
     { id: "home", icon: House, label: t("Home"), key: keysLabel(accelerator("showHome")), count: null },
+    // The same word in both languages, like its neighbours (the word for a file list is translated).
+    { id: "files", icon: Files, label: "Files", key: keysLabel(accelerator("showFiles")), count: null },
     { id: "commits", icon: GitCommitHorizontal, label: t("Commits"), key: keysLabel(accelerator("showCommits")), count: null },
     ...(github
       ? [
@@ -260,33 +262,41 @@ const SECTION_PATH: Record<GhSection, string> = { issues: "issues", prs: "pulls"
  */
 export const FILTER_WIDTH = "w-[200px] min-w-20 shrink"
 
-/** The title row's end in a GitHub section: its filter (⌘F), refresh, and the section on GitHub. */
-export function SectionTools({ projectId, webUrl, section }: { projectId: string; webUrl: string; section: GhSection }) {
+/** The filter in a section's title row (⌘F): a GitHub section's list, or the Files section's tree. */
+export function FilterBox({ placeholder }: { placeholder: string }) {
   const query = useStore(ui, (s) => s.ghQuery)
   const input = useRef<HTMLInputElement>(null)
-  const focus = useRef<typeof keyNav.focusSearch>(undefined)
-  useEffect(() => () => void (keyNav.focusSearch === focus.current && (keyNav.focusSearch = undefined)), [])
-  keyNav.focusSearch = focus.current = () => input.current?.select()
+  useEffect(() => {
+    const focus = () => input.current?.select()
+    keyNav.focusSearch = focus
+    return () => void (keyNav.focusSearch === focus && (keyNav.focusSearch = undefined))
+  }, [])
+  return (
+    <label className={cn("flex h-6 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring", FILTER_WIDTH)}>
+      <Search className="size-3.5 shrink-0" />
+      <input
+        ref={input}
+        value={query}
+        onChange={(e) => ui.set({ ghQuery: e.target.value })}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="w-full min-w-0 bg-transparent text-caption text-foreground outline-none placeholder:text-faint-foreground"
+      />
+      {query && (
+        <button aria-label={t("Clear filter")} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ ghQuery: "" })} className="shrink-0 hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      )}
+    </label>
+  )
+}
+
+/** The title row's end in a GitHub section: its filter (⌘F), refresh, and the section on GitHub. */
+export function SectionTools({ projectId, webUrl, section }: { projectId: string; webUrl: string; section: GhSection }) {
   const fetching = useIsFetching({ queryKey: [SECTION_KEY[section], projectId] }) > 0
-  const placeholder = section === "issues" ? t("Filter issues") : section === "prs" ? t("Filter pull requests") : t("Filter runs")
   return (
     <>
-      <label className={cn("flex h-6 items-center gap-1.5 rounded-sm bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring", FILTER_WIDTH)}>
-        <Search className="size-3.5 shrink-0" />
-        <input
-          ref={input}
-          value={query}
-          onChange={(e) => ui.set({ ghQuery: e.target.value })}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          className="w-full min-w-0 bg-transparent text-caption text-foreground outline-none placeholder:text-faint-foreground"
-        />
-        {query && (
-          <button aria-label={t("Clear filter")} onMouseDown={(e) => e.preventDefault()} onClick={() => ui.set({ ghQuery: "" })} className="shrink-0 hover:text-foreground">
-            <X className="size-3.5" />
-          </button>
-        )}
-      </label>
+      <FilterBox placeholder={section === "issues" ? t("Filter issues") : section === "prs" ? t("Filter pull requests") : t("Filter runs")} />
       <IconButton label={t("Refresh")} tooltip={`${t("Refresh")}  ⌘R`} size="icon-sm" onClick={() => refreshGitHub(projectId)}>
         <RefreshCw className={cn(fetching && "animate-spin")} />
       </IconButton>

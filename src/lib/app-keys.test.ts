@@ -145,25 +145,61 @@ describe("keys in a host app's section", () => {
     expect(ui.get().diffOpen).toBe(true)
   })
 
-  it("⌘6 shows the section, not from a text field; the host's own command works from one", () => {
+  it("⌘7 shows the section, not from a text field; the host's own command works from one", () => {
     const jimmy = vi.fn()
     setExtensions({ sections: [tasks], commands: [{ id: "jimmy", label: "Jimmy", accelerator: "CmdOrCtrl+J", run: jimmy }] })
     const keys = keyHandler()
     ui.set({ section: "commits" })
-    press(keys, "6", field, { metaKey: true })
+    press(keys, "7", field, { metaKey: true })
     expect(ui.get().section).toBe("commits")
-    expect(press(keys, "6", page, { metaKey: true }).prevented).toBe(true)
+    expect(press(keys, "7", page, { metaKey: true }).prevented).toBe(true)
     expect(ui.get().section).toBe("tasks")
     press(keys, "j", field, { metaKey: true })
     expect(jimmy).toHaveBeenCalledOnce()
   })
 
-  it("without a host app ⌘6 is nothing", () => {
+  it("without a host app ⌘7 is nothing", () => {
     setExtensions({})
     ui.set({ section: "commits" })
-    const e = press(keyHandler(), "6", page, { metaKey: true })
+    const e = press(keyHandler(), "7", page, { metaKey: true })
     expect(e.prevented).toBe(false)
     expect(ui.get().section).toBe("commits")
+  })
+})
+
+describe("keys in the Files section", () => {
+  const files = vi.fn()
+  const graph = vi.fn()
+  const noting = vi.fn()
+
+  beforeAll(() => {
+    vi.stubGlobal("HTMLElement", El)
+    vi.stubGlobal("document", pageDocument)
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
+  })
+  beforeEach(() => {
+    ui.set({ ...initial, projectId: "/repo", section: "files" })
+    Object.assign(keyNav, { changes: files, graph, notes: noting })
+    dialog = null
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    Object.assign(keyNav, { changes: undefined, graph: undefined, notes: undefined })
+  })
+  afterAll(() => void vi.unstubAllGlobals())
+
+  it("↑ ↓ walk the tree whatever had the focus, N turns notes on and off, → and Enter open nothing", () => {
+    const keys = keyHandler()
+    press(keys, "ArrowDown")
+    press(keys, "k")
+    expect(files.mock.calls).toEqual([[1], [-1]])
+    expect(graph).not.toHaveBeenCalled()
+    expect(press(keys, "n").prevented).toBe(true)
+    press(keys, "n", field)
+    expect(noting).toHaveBeenCalledOnce()
+    press(keys, "ArrowRight")
+    press(keys, "Enter")
+    expect(ui.get().diffOpen).toBe(false)
   })
 })
 

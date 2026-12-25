@@ -27,7 +27,7 @@ import { IssuePane, RunPane } from "./GitHubViews"
 import { useSection } from "@/hooks/use-section"
 
 // @pierre/diffs + Shiki are the heaviest part of the app: load them after first paint.
-const Pool = lazy(() => import("./DiffViews").then((m) => ({ default: m.Pool })))
+export const Pool = lazy(() => import("./DiffViews").then((m) => ({ default: m.Pool })))
 const SingleDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.SingleDiff })))
 const ContinuousDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.ContinuousDiff })))
 
@@ -80,12 +80,12 @@ function CodeDetail() {
   )
 }
 
-function Hint({ children }: { children: React.ReactNode }) {
+export function Hint({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full flex-col items-center justify-center px-6 text-center text-small text-faint-foreground">{children}</div>
 }
 
 /** Repository path, ellipsised from the left so the file name stays visible. */
-function PathLabel({ path, from }: { path: string; from?: string | null }) {
+export function PathLabel({ path, from }: { path: string; from?: string | null }) {
   const dir = path.split("/").slice(0, -1).join("/")
   const name = path.split("/").pop()
   return (
@@ -243,11 +243,27 @@ function DiffArea({
 
 // ---------- preview ----------
 
+/** Markdown and SVG files: as they read, or their source. */
+export function RenderedSwitch({ path }: { path: string }) {
+  const rendered = useStore(prefs, (s) => s.rendered)
+  if (!isMarkdown(path) && !isSvg(path)) return null
+  return (
+    <Segmented
+      size="sm"
+      aria-label={t("Preview mode")}
+      value={rendered ? "rendered" : "source"}
+      onValueChange={(v) => prefs.set({ rendered: v === "rendered" })}
+      options={[
+        { value: "rendered", label: t("Rendered") },
+        { value: "source", label: t("Source") },
+      ]}
+    />
+  )
+}
+
 function PreviewArea({ projectId, target, changes, info }: { projectId: string | null; target: Target | null; changes: FileChange[] | undefined; info: React.ReactNode }) {
   const path = useStore(ui, (s) => s.preview)
-  const rendered = useStore(prefs, (s) => s.rendered)
   const change = path ? changes?.find((c) => c.path === path) : undefined
-  const renderable = !!path && (isMarkdown(path) || isSvg(path))
 
   return (
     <>
@@ -270,18 +286,7 @@ function PreviewArea({ projectId, target, changes, info }: { projectId: string |
           </Tooltip>
         )}
         {path && <HistoryButton path={path} />}
-        {renderable && (
-          <Segmented
-            size="sm"
-            aria-label={t("Preview mode")}
-            value={rendered ? "rendered" : "source"}
-            onValueChange={(v) => prefs.set({ rendered: v === "rendered" })}
-            options={[
-              { value: "rendered", label: t("Rendered") },
-              { value: "source", label: t("Source") },
-            ]}
-          />
-        )}
+        {path && <RenderedSwitch path={path} />}
         <StepButtons />
         <CloseButton />
       </PanelHeader>

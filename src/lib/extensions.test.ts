@@ -13,10 +13,11 @@ describe("host extensions", () => {
       j: "toggleDiff",
       o: "addProject",
       "1": "showHome",
-      "2": "showCommits",
-      "3": "showIssues",
-      "4": "showPrs",
-      "5": "showActions",
+      "2": "showFiles",
+      "3": "showCommits",
+      "4": "showIssues",
+      "5": "showPrs",
+      "6": "showActions",
     })
     expect(accelerator("toggleDiff", {})).toBe("CmdOrCtrl+J")
     expect(accelerator("openInTerminal", {})).toBe("Control+`")
@@ -38,17 +39,17 @@ describe("host extensions", () => {
     expect(keys(pageKeys({ commands: [{ ...toggle, accelerator: "CmdOrCtrl+Shift+J" }] })).j).toBe("toggleDiff")
   })
 
-  it("puts a host's sections on ⌘6 onwards, after the built-in five; a host command still wins its key", () => {
+  it("puts a host's sections on ⌘7 onwards, after the built-in six; a host command still wins its key", () => {
     const section = (id: string) => ({ id, label: id, icon: () => null, available: () => true, List: () => null, Detail: () => null, keys: () => [] })
     const page = keys(pageKeys({ sections: [section("tasks"), section("notes")] }))
-    expect(page["5"]).toBe("showActions")
-    expect(page["6"]).toBe("section:tasks")
-    expect(page["7"]).toBe("section:notes")
-    expect(sectionAccelerator(0)).toBe("CmdOrCtrl+6")
-    expect(sectionAccelerator(3)).toBe("CmdOrCtrl+9")
-    expect(sectionAccelerator(4)).toBeUndefined()
-    const mine = { id: "mine", label: "Mine", accelerator: "CmdOrCtrl+6", run: () => {} }
-    expect(keys(pageKeys({ sections: [section("tasks")], commands: [mine] }))["6"]).toBe("ext:mine")
+    expect(page["6"]).toBe("showActions")
+    expect(page["7"]).toBe("section:tasks")
+    expect(page["8"]).toBe("section:notes")
+    expect(sectionAccelerator(0)).toBe("CmdOrCtrl+7")
+    expect(sectionAccelerator(2)).toBe("CmdOrCtrl+9")
+    expect(sectionAccelerator(3)).toBeUndefined()
+    const mine = { id: "mine", label: "Mine", accelerator: "CmdOrCtrl+7", run: () => {} }
+    expect(keys(pageKeys({ sections: [section("tasks")], commands: [mine] }))["7"]).toBe("ext:mine")
   })
 
   it("writes a shortcut as the Mac does, for tooltips", () => {
@@ -66,7 +67,7 @@ describe("host extensions", () => {
     expect(pageKey("CmdOrCtrl+Shift+F")).toBeUndefined()
     expect(pageKey("Control+`")).toBeUndefined()
     expect(pageKey(undefined)).toBeUndefined()
-    expect(Object.keys(ACCELERATORS).length).toBe(17)
+    expect(Object.keys(ACCELERATORS).length).toBe(18)
   })
 
   it("leaves the zoom keys out of the page's table: the page reads them itself, from anywhere", () => {
