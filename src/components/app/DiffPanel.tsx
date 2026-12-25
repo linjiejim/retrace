@@ -229,7 +229,7 @@ function DiffArea({
               ) : !change ? (
                 loaded && <Hint>{files.length ? t("Pick a file in Changes") : t("No file changes")}</Hint>
               ) : isImage(change.path) && !isSvg(change.path) ? (
-                <ImageCompare projectId={projectId} target={target} change={change} />
+                <ImageCompare projectId={projectId} target={target} change={change} images={files.filter((f) => isImage(f.path) && !isSvg(f.path))} />
               ) : (
                 <SingleDiff projectId={projectId} target={target} change={change} />
               )}

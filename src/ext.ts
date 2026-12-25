@@ -230,6 +230,13 @@ export { RetraceSettings, ThemeSetting } from "@/components/app/SettingsDialog"
 export { PanelHeader as ViewHeader } from "@/components/layout/LayoutView"
 
 /**
+ * Pictures of the host's own opened as Retrace opens its: large over the window, ← / → through the
+ * set, zoomed and dragged. Each has its address (`src`), or `load` to read it when it's shown.
+ */
+export { openImages } from "@/lib/image-view"
+export type { ViewImage } from "@/lib/image-view"
+
+/**
  * Where tooltips, popovers, menus and selects open: the page's body unless set. A floating panel
  * stacked above the app puts its own inside itself, so they show above it.
  */

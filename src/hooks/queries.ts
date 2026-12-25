@@ -132,13 +132,14 @@ export const useFiles = (id: string | null, target: Target | null, enabled: bool
     placeholderData: keepPreviousData,
   })
 
+export const fileContentQuery = (id: string | null, target: Target | null, path: string | null, side: "new" | "old" = "new", oldPath?: string | null) => ({
+  queryKey: ["fileContent", id, targetKey(target), path, side, oldPath ?? null],
+  queryFn: () => api.fileContent(id!, target!, path!, side, oldPath),
+  staleTime: target?.kind === "worktree" ? 5_000 : Infinity,
+})
+
 export const useFileContent = (id: string | null, target: Target | null, path: string | null, side: "new" | "old" = "new", oldPath?: string | null) =>
-  useQuery({
-    queryKey: ["fileContent", id, targetKey(target), path, side, oldPath ?? null],
-    queryFn: () => api.fileContent(id!, target!, path!, side, oldPath),
-    enabled: !!id && !!target && !!path,
-    staleTime: target?.kind === "worktree" ? 5_000 : Infinity,
-  })
+  useQuery({ ...fileContentQuery(id, target, path, side, oldPath), enabled: !!id && !!target && !!path })
 
 /**
  * Open pull requests. `gh` takes a second or two and goes over the network, so file-system events

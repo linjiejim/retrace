@@ -14,6 +14,7 @@ import { fitHostViews, prefs, useStore } from "@/lib/store"
 import { setExtensions } from "@/lib/extensions"
 import { watchTextExcerpts } from "@/lib/excerpt"
 import type { ExtShell, RetraceExtensions } from "./ext"
+import { ImageViewer } from "@/components/app/ImageViewer"
 import App from "./App"
 
 // Language updates reach the backend one after another, so an older one can't land last.
@@ -32,6 +33,7 @@ function Localized({ overlay: Overlay, fixed, shell }: { overlay?: React.Compone
     <React.Fragment key={lang}>
       {shell ? <shell.Frame workspace={<App />} /> : <App />}
       {Overlay && <Overlay />}
+      <ImageViewer />
     </React.Fragment>
   )
 }

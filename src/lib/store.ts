@@ -1,31 +1,10 @@
 import type { GhSection, SortKey } from "./board"
-import { useSyncExternalStore } from "react"
+import { createStore } from "./observable"
 import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, DEFAULT_SHELL_LAYOUT, FOCUS_PANELS, fitViews, hostSlots, isValid, PANELS, SHELL_PANELS, type Node } from "./layout"
 import type { Candidate } from "./types"
 import type { LangPref } from "./i18n"
 
-/** A tiny observable store. Selectors must return primitives or stable references. */
-export function createStore<T extends object>(initial: T) {
-  let state = initial
-  const listeners = new Set<() => void>()
-  return {
-    get: () => state,
-    set(patch: Partial<T> | ((s: T) => Partial<T>)) {
-      state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) }
-      listeners.forEach((l) => l())
-    },
-    subscribe(l: () => void) {
-      listeners.add(l)
-      return () => {
-        listeners.delete(l)
-      }
-    },
-  }
-}
-
-export function useStore<T extends object, U>(store: ReturnType<typeof createStore<T>>, selector: (s: T) => U): U {
-  return useSyncExternalStore(store.subscribe, () => selector(store.get()))
-}
+export { createStore, useStore } from "./observable"
 
 /** `branch`: a folded branch's row, showing everything it adds to the trunk. */
 export type Selection = { kind: "commit"; hash: string } | { kind: "worktree" } | { kind: "compare" } | { kind: "branch"; tip: string }
