@@ -69,6 +69,12 @@ export interface RetraceExtensions {
    * for one goes away. Without it nothing is watched and lines in a diff can't be picked.
    */
   onExcerpt?: (excerpt: ExtExcerpt) => void
+  /**
+   * Rendering the window failed: what was thrown, and React's list of the components it was in.
+   * Retrace has written it to the console and shows its error page (what went wrong in a line, and
+   * Reload) in the window's place. For the host's own log; what it throws is ignored.
+   */
+  onError?: (error: unknown, componentStack: string | undefined) => void
 }
 
 /**
