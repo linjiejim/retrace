@@ -690,4 +690,6 @@ export const zh: Record<string, string> = {
   "{n} more open pull requests": "还有 {n} 个开放中的 PR",
   "{n} open": "{n} 个开放中",
   "Activity": "活跃情况",
+  "Something went wrong": "出错了",
+  "Reload": "重新加载",
 }

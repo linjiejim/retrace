@@ -11,9 +11,10 @@ import { queryClient } from "@/lib/query"
 import { api } from "@/lib/api"
 import { resolveLang, setLang, type Lang } from "@/lib/i18n"
 import { fitHostViews, prefs, useStore } from "@/lib/store"
-import { setExtensions } from "@/lib/extensions"
+import { extensions as hostExtensions, setExtensions } from "@/lib/extensions"
 import { watchTextExcerpts } from "@/lib/excerpt"
 import type { ExtShell, RetraceExtensions } from "./ext"
+import { ErrorBoundary } from "@/components/app/ErrorScreen"
 import { ImageViewer } from "@/components/app/ImageViewer"
 import App from "./App"
 
@@ -63,6 +64,19 @@ function quietContextMenu(e: MouseEvent) {
 }
 
 /**
+ * An error thrown while rendering: to the console (React's own note of it is replaced by this), and
+ * to the host for its log. The boundary below then shows the error page in the window's place.
+ */
+function reportError(error: unknown, info: { componentStack?: string }) {
+  console.error(error, info.componentStack ?? "")
+  try {
+    hostExtensions().onError?.(error, info.componentStack)
+  } catch (e) {
+    console.error("onError", e)
+  }
+}
+
+/**
  * Starts the app in `#root`: Retrace's own entry calls it with nothing, a host app (see ext.ts) with
  * its extensions.
  */
@@ -72,13 +86,16 @@ export function mount(extensions: RetraceExtensions = {}) {
   trackFocusModality()
   watchTextExcerpts()
   window.addEventListener("contextmenu", quietContextMenu)
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  // Caught: by the boundary. Uncaught: the error page itself failed, and the window is blank after all.
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement, { onCaughtError: reportError, onUncaughtError: reportError }).render(
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>
         <LucideProvider strokeWidth={1.75}>
           <TooltipProvider>
-            <Localized overlay={extensions.overlay} fixed={extensions.language} shell={extensions.shell} />
-            <AppToaster />
+            <ErrorBoundary>
+              <Localized overlay={extensions.overlay} fixed={extensions.language} shell={extensions.shell} />
+              <AppToaster />
+            </ErrorBoundary>
           </TooltipProvider>
         </LucideProvider>
       </QueryClientProvider>
