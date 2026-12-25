@@ -12,13 +12,15 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { isImage, isSvg } from "@/lib/filetype"
 import { t } from "@/lib/i18n"
 import { ImageStrip } from "./Preview"
+import { NoteStack, type NoteLayer } from "./NoteCard"
 import { excerptsOn, linesOfPatch, linesOfText, tellDiffLines, type DiffSide } from "@/lib/excerpt"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
 
-// Inside the diff's shadow root: the app's surfaces and type, so it reads as one window.
+// Inside the diff's shadow root: the app's surfaces and type, so it reads as one window; picked
+// lines and the + beside them in the app's accent ("modified" in the library's words).
 const DIFF_CSS = `
-:host { --diffs-font-family: var(--font-mono); --diffs-header-font-family: var(--font-sans); --diffs-font-size: 12px; --diffs-line-height: 20px; }
+:host { --diffs-font-family: var(--font-mono); --diffs-header-font-family: var(--font-sans); --diffs-font-size: 12px; --diffs-line-height: 20px; --diffs-modified-color-override: var(--primary); }
 [data-diffs], pre { --diffs-bg: var(--background) !important; }
 `
 
@@ -209,12 +211,41 @@ export function ContinuousDiff({ projectId, target, files }: { projectId: string
   )
 }
 
-/** One file with highlighting, for the files view. */
-export function TextPreview({ name, text }: { name: string; text: string }) {
+/**
+ * One file with highlighting, for the files view. With a `layer` its notes stand under their lines,
+ * and the + beside a line (dragged for several) or the line numbers start one.
+ */
+export function TextPreview({ name, text, layer }: { name: string; text: string; layer?: NoteLayer }) {
   const { theme, themeType, overflow, unsafeCSS } = useDiffOptions()
+  const start = useRef(layer?.onDraft)
+  start.current = layer?.onDraft
+  const on = !!layer
+  const options = useMemo(() => {
+    const pick = (r: { start: number; end: number } | null) => r && start.current?.([Math.min(r.start, r.end), Math.max(r.start, r.end)])
+    return {
+      theme,
+      themeType,
+      overflow,
+      unsafeCSS,
+      disableFileHeader: true,
+      ...(on ? { enableLineSelection: true, enableGutterUtility: true, lineHoverHighlight: "number" as const, onLineSelectionEnd: pick, onGutterUtilityClick: pick } : {}),
+    }
+  }, [theme, themeType, overflow, unsafeCSS, on])
+  const lines = layer ? [...new Set([...layer.notes.flatMap((n) => (n.at ? [n.at[1]] : [])), ...(layer.draft ? [layer.draft[1]] : [])])] : []
   return (
     <div className="h-full overflow-auto">
-      <CodeFile key={name} file={{ name, contents: text }} options={{ theme, themeType, overflow, unsafeCSS, disableFileHeader: true }} />
+      <CodeFile
+        key={name}
+        file={{ name, contents: text }}
+        options={options}
+        selectedLines={layer?.draft ? { start: layer.draft[0], end: layer.draft[1] } : null}
+        lineAnnotations={lines.map((lineNumber) => ({ lineNumber, metadata: lineNumber }))}
+        renderAnnotation={(a) => (
+          <div className="max-w-[720px] whitespace-normal px-3 py-2 font-sans">
+            <NoteStack layer={layer!} at={(end) => end === a.lineNumber} />
+          </div>
+        )}
+      />
     </div>
   )
 }

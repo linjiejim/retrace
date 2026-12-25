@@ -87,7 +87,7 @@ export async function installMenu(): Promise<() => void> {
   const hostItems = extra.length
     ? [...(await Promise.all(extra.map((c) => MenuItem.new({ id: `ext:${c.id}`, text: c.label, accelerator: c.accelerator, action: () => runExt(c) })))), await sep()]
     : []
-  // … and its sections follow Actions, on ⌘5 onwards.
+  // … and its sections follow Actions, on ⌘7 onwards.
   const sectionItems = await Promise.all(
     extSections().map((s, i) => MenuItem.new({ id: `section:${s.id}`, text: s.label, accelerator: sectionAccelerator(i), action: () => runSection(s.id) })),
   )
@@ -147,6 +147,7 @@ export async function installMenu(): Promise<() => void> {
         items: [
           ...hostItems,
           await item("showHome", "Home"),
+          await MenuItem.new({ id: "showFiles", text: "Files", accelerator: accelerator("showFiles"), action: () => run("showFiles") }),
           await item("showCommits", "Commits"),
           await item("showIssues", "Issues"),
           await item("showPrs", "Pull Requests"),

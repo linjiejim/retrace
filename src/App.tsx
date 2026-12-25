@@ -116,11 +116,11 @@ export default function App() {
     .map(([id]) => id)
     .join("\n")
   // The diff closes like any hidden view: it keeps its place in the layout and gives up its space.
-  // Issues and runs have no files, nor does the PR section before a pull request is opened.
+  // Issues and runs have no files, nor does the PR section before a pull request is opened; the Files section has its own tree.
   const section = useSection()
   const prOpen = useStore(ui, (s) => !!s.projectId && !!s.tabs[s.projectId]?.startsWith("pr:"))
   const host = extSection(section)
-  const noChanges = section === "issues" || section === "actions" || (section === "prs" && !prOpen) || (!!host && !host.changes)
+  const noChanges = section === "files" || section === "issues" || section === "actions" || (section === "prs" && !prOpen) || (!!host && !host.changes)
   const hidden = useMemo(
     () => [...(collapsed ? ["projects"] : []), ...(diffOpen ? [] : ["diff"]), ...(noChanges ? ["changes"] : []), ...(offKey ? offKey.split("\n") : [])],
     [collapsed, diffOpen, noChanges, offKey],

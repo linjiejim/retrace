@@ -29,7 +29,7 @@ export function selectProject(id: string) {
  * does, so the section doesn't flicker away). The GitHub ones need a GitHub remote; a host's says itself.
  */
 export function sectionAvailable(section: Section, projectId: string | null, ov: Pick<Overview, "webUrl"> | undefined): boolean {
-  if (section === "home" || section === "commits") return true
+  if (section === "home" || section === "files" || section === "commits") return true
   if (isGhSection(section)) return !ov || !!ov.webUrl
   const host = extSection(section)
   if (!host || !projectId) return false
@@ -204,8 +204,34 @@ export function clickFile(file: { path: string; oldPath: string | null }) {
   openFile(file)
 }
 
-/** A file picked in the files view: preview it, and narrow the graph to its history. */
+/** A file of the Files section: shown there, for this project. */
+export function showFile(path: string) {
+  ui.set((s) => (s.projectId ? { filesAt: { ...s.filesAt, [s.projectId]: path } } : {}))
+}
+
+/** From the Files section to the commits, at the worktree its files are in. */
+function commitsOf(tree: string | null) {
+  showSection("commits")
+  ui.set((s) => ({ tabs: s.projectId && tree ? { ...s.tabs, [s.projectId]: treeKey(tree) } : s.tabs, historyFile: null, focusMode: false }))
+}
+
+/** What isn't committed yet in a file, as a diff. */
+export function showFileChanges(file: { path: string; oldPath: string | null }, tree: string) {
+  commitsOf(tree)
+  prefs.set({ changesMode: "changes" })
+  ui.set({ selection: { kind: "worktree" } })
+  openFile(file)
+}
+
+/** The commits that changed a file, in the graph. */
+export function showFileCommits(path: string, tree: string | null) {
+  commitsOf(tree)
+  ui.set({ historyFile: path, diffOpen: false })
+}
+
+/** A file picked in the files view: preview it, and narrow the graph to its history. In the Files section (a link in a file): just show it. */
 export function openPreview(path: string) {
+  if (currentSection() === "files") return showFile(path)
   ui.set({ preview: path, historyFile: path, focusArea: "changes", diffOpen: true })
 }
 
@@ -459,6 +485,7 @@ export const commands = {
   openInEditor: () => openCurrent("editor"),
   openOnGitHub: () => void openOnGitHub(),
   showHome: () => showSection("home"),
+  showFiles: () => showSection("files"),
   showCommits: () => showSection("commits"),
   showIssues: () => showSection("issues"),
   showPrs: () => showSection("prs"),
@@ -521,7 +548,7 @@ export function runExt(command: ExtCommand) {
   if (first(`ext:${command.id}`)) command.run()
 }
 
-/** Show a host app's section (⌘6 on), the second call dropped the same way. */
+/** Show a host app's section (⌘7 on), the second call dropped the same way. */
 export function runSection(id: string) {
   if (first(`section:${id}`)) showSection(id)
 }

@@ -3,6 +3,7 @@ import {
   Atom,
   Binary,
   BookOpen,
+  Bot,
   Braces,
   CodeXml,
   Container,
@@ -38,6 +39,7 @@ import type { FileIconTheme } from "@/lib/store"
 import { cn } from "@/lib/utils"
 
 const FILE_ICON: Record<FileKind, LucideIcon> = {
+  agent: Bot,
   code: FileCode,
   react: Atom,
   json: Braces,

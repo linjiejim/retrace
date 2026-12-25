@@ -12,6 +12,7 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
 import { zoomable } from "./ImageViewer"
+import type { NoteLayer } from "./NoteCard"
 
 const TextPreview = lazy(() => import("./DiffViews").then((m) => ({ default: m.TextPreview })))
 const Markdown = lazy(() => import("./Markdown"))
@@ -70,8 +71,8 @@ function openChangedImage(projectId: string, target: Target, images: FileChange[
   )
 }
 
-/** A file of the selected version: highlighted text, an image, or rendered Markdown. */
-export function FilePreview({ projectId, target, path }: { projectId: string; target: Target; path: string }) {
+/** A file of the selected version: highlighted text, an image, or rendered Markdown. `layer`: notes can be written on it. */
+export function FilePreview({ projectId, target, path, layer }: { projectId: string; target: Target; path: string; layer?: NoteLayer }) {
   const content = useFileContent(projectId, target, path)
   const rendered = useStore(prefs, (s) => s.rendered)
   if (content.isError) return <StateView size="sm" kind="error" description={content.error.message} onRetry={() => content.refetch()} />
@@ -83,7 +84,7 @@ export function FilePreview({ projectId, target, path }: { projectId: string; ta
   if (c.text == null) return <StateView size="sm" kind="empty" title={t("Binary file")} description={t("{size}, can't be previewed.", { size: formatBytes(c.size) })} />
   return (
     <Suspense fallback={<Loading />}>
-      {isMarkdown(path) && rendered ? <Markdown text={c.text} path={path} projectId={projectId} target={target} /> : <TextPreview name={path} text={c.text} />}
+      {isMarkdown(path) && rendered ? <Markdown text={c.text} path={path} projectId={projectId} target={target} layer={layer} /> : <TextPreview name={path} text={c.text} layer={layer} />}
     </Suspense>
   )
 }

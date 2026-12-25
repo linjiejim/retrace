@@ -56,6 +56,18 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
       return keyNav.labels()
     }
     const section = currentSection()
+    // The Files section is one tree and its preview: ↑ / ↓ walk the tree, and there's nothing to step into.
+    if (section === "files") {
+      const step = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0
+      if (step) {
+        e.preventDefault()
+        keyNav.changes?.(step)
+      } else if (e.key.toLowerCase() === "n" && keyNav.notes) {
+        e.preventDefault()
+        keyNav.notes()
+      }
+      return
+    }
     // Issues and runs have no file list (nor a host's section, unless it keeps the changes): ↑ / ↓ always step through the list itself.
     const host = extSection(section)
     const noFiles = section === "issues" || section === "actions" || (!!host && !host.changes)

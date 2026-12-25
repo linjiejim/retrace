@@ -36,14 +36,14 @@ const NO_VIEWS: ExtView[] = []
 /** The host's views in the layout (src/ext.ts `views`). */
 export const extViews = (ext: RetraceExtensions = current): ExtView[] => ext.views ?? NO_VIEWS
 
-/** The host's sections of the graph area, after the built-in four. */
+/** The host's sections of the graph area, after the built-in ones. */
 export const extSections = (ext: RetraceExtensions = current): ExtSection[] => ext.sections ?? NO_SECTIONS
 
 /** A host section by its id; undefined for the built-in ones (and anything else). */
 export const extSection = (id: string): ExtSection | undefined => current.sections?.find((s) => s.id === id)
 
-/** ⌘6 for the host's first section, on to ⌘9. */
-export const sectionAccelerator = (index: number): string | undefined => (index < 4 ? `CmdOrCtrl+${index + 6}` : undefined)
+/** ⌘7 for the host's first section, on to ⌘9. */
+export const sectionAccelerator = (index: number): string | undefined => (index < 3 ? `CmdOrCtrl+${index + 7}` : undefined)
 
 /** Built-in shortcuts, in menu syntax. */
 export const ACCELERATORS: Partial<Record<CommandId, string>> = {
@@ -55,10 +55,11 @@ export const ACCELERATORS: Partial<Record<CommandId, string>> = {
   openInEditor: "CmdOrCtrl+Shift+A",
   find: "CmdOrCtrl+F",
   showHome: "CmdOrCtrl+1",
-  showCommits: "CmdOrCtrl+2",
-  showIssues: "CmdOrCtrl+3",
-  showPrs: "CmdOrCtrl+4",
-  showActions: "CmdOrCtrl+5",
+  showFiles: "CmdOrCtrl+2",
+  showCommits: "CmdOrCtrl+3",
+  showIssues: "CmdOrCtrl+4",
+  showPrs: "CmdOrCtrl+5",
+  showActions: "CmdOrCtrl+6",
   toggleProjects: "CmdOrCtrl+\\",
   toggleDiff: "CmdOrCtrl+J",
   zoomIn: "CmdOrCtrl+=",
@@ -105,7 +106,7 @@ export function eventKey(e: Pick<KeyboardEvent, "key" | "code" | "altKey">): str
   return "alt+" + (m ? m[1].toLowerCase() : e.key.toLowerCase())
 }
 
-/** `section`: show a host section (like ⌘1–5, not from a text field). */
+/** `section`: show a host section (like ⌘1–6, not from a text field). */
 export type PageCommand = { builtin: CommandId } | { section: string } | { ext: ExtCommand }
 
 /**

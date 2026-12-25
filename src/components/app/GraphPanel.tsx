@@ -30,7 +30,8 @@ import { notify } from "@/components/ui/toast"
 import { PanelHeader } from "@/components/layout/LayoutView"
 import { ArchiveMenu } from "./ArchiveMenu"
 import { BranchPrBadge } from "./PullRequests"
-import { FILTER_WIDTH, SectionList, SectionTabs, SectionTools } from "./GitHubViews"
+import { FILTER_WIDTH, FilterBox, SectionList, SectionTabs, SectionTools } from "./GitHubViews"
+import { FilesSection } from "./FilesSection"
 import { CommitList } from "./CommitList"
 import { HomeView } from "./HomeView"
 import { Lanes, lanesWidth, ROW_H } from "./Lanes"
@@ -77,6 +78,8 @@ export function GraphPanel() {
             <SectionTools projectId={projectId!} webUrl={ov.webUrl!} section={gh} />
           ) : section === "home" ? (
             <RefreshButton />
+          ) : section === "files" ? (
+            <FilterBox placeholder={t("Filter files")} />
           ) : (
             <GraphTools view={view} />
           ))}
@@ -96,6 +99,8 @@ export function GraphPanel() {
         </>
       ) : section === "home" ? (
         <HomeView projectId={projectId} overview={ov} />
+      ) : section === "files" ? (
+        <FilesSection key={projectId} projectId={projectId} overview={ov} />
       ) : commitsView === "list" && !historyFile ? (
         <CommitList projectId={projectId} overview={ov} />
       ) : (

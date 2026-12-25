@@ -1,7 +1,10 @@
 // What kind of file a path is, for the icon themes: a shape, a colour and a two-letter tag.
 // Colours are the graph's lane tokens, so every theme follows light and dark mode.
 
+import { agentFile } from "./agent-files"
+
 export type FileKind =
+  | "agent"
   | "code"
   | "react"
   | "json"
@@ -140,6 +143,8 @@ const TOOL_CONFIG = /\.config\.[cm]?[jt]s$|^tsconfig.*\.json$|^\.(prettierrc|esl
 
 export function fileType(path: string): FileType {
   const name = (path.split("/").pop() ?? path).toLowerCase()
+  // What coding agents work by, whatever its extension: found at a glance in a list of files.
+  if (agentFile(path)) return ft("agent", "primary", "AG")
   const byName = BY_NAME[name]
   if (byName) return byName
   if (README.test(name)) return ft("readme", "lane-1", "RM")

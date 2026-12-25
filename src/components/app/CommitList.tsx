@@ -143,7 +143,7 @@ export function CommitList({ projectId, overview }: { projectId: string; overvie
   const filtered = facetCount(facets) > 0 || !!query
   return (
     <>
-      <div className="flex h-8 shrink-0 items-center gap-2 border-b pl-3 pr-2">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b pl-5 pr-2">
         <span className="inline-flex shrink-0 items-center gap-1 text-small font-medium">
           <GitBranch className="size-3.5 text-muted-foreground" />
           {trunk?.name ?? ""}
