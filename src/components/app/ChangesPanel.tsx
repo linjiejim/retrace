@@ -6,6 +6,7 @@ import { shortHash, tildify } from "@/lib/display"
 import { keyNav } from "@/lib/keys"
 import { prefs, ui, useStore } from "@/lib/store"
 import { buildTree, folderPaths, STATUS_LABEL, STATUS_LETTER, visibleRows, type Pathed, type VisibleRow } from "@/lib/tree"
+import { isTestFile } from "@/lib/test-files"
 import type { FileChange, Target } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { t, tp } from "@/lib/i18n"
@@ -13,6 +14,7 @@ import { targetKey, useChanges, useFiles } from "@/hooks/queries"
 import { targetOf, useProjectView } from "@/hooks/use-project-view"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { IconButton } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Segmented } from "@/components/ui/segmented"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
@@ -37,6 +39,12 @@ export interface FileItem extends Pathed {
   change?: FileChange
 }
 
+/** The changes as they are listed: all of them, or without the test files. */
+export function useListed(changes: FileChange[] | undefined): FileChange[] | undefined {
+  const hide = useStore(prefs, (s) => s.hideTests)
+  return useMemo(() => (hide ? changes?.filter((f) => !isTestFile(f.path)) : changes), [changes, hide])
+}
+
 export function ChangesPanel() {
   const { projectId, tab, trunk } = useProjectView()
   const selection = useStore(ui, (s) => s.selection)
@@ -44,11 +52,12 @@ export function ChangesPanel() {
   const mode = useStore(prefs, (s) => s.changesMode)
   const target = targetOf(selection, tab, trunk)
   const changes = useChanges(projectId, target)
+  const listed = useListed(changes.data)
 
-  // Keep the open file when the next commit touches it too; otherwise clear it.
+  // Keep the open file when the next commit touches it too; otherwise (or hidden now) clear it.
   useEffect(() => {
-    if (file && changes.data && !changes.data.some((f) => f.path === file.path)) ui.set({ file: null })
-  }, [file, changes.data])
+    if (file && listed && !listed.some((f) => f.path === file.path)) ui.set({ file: null })
+  }, [file, listed])
 
   return (
     <section className="flex h-full min-w-0 flex-col">
@@ -64,6 +73,7 @@ export function ChangesPanel() {
           ]}
         />
         <span data-tauri-drag-region className="h-full flex-1" />
+        {mode === "changes" && <HideTests changes={changes.data} />}
       </PanelHeader>
       {!projectId || !tab || !target ? (
         <div className="px-3 py-3 text-caption text-faint-foreground">{t("Pick a commit to see the files it changed.")}</div>
@@ -71,14 +81,29 @@ export function ChangesPanel() {
         <FilesView key={projectId} projectId={projectId} target={target} changes={changes.data} headLabel={tab.label} />
       ) : changes.isError ? (
         <StateView size="sm" kind="error" description={changes.error.message} onRetry={() => changes.refetch()} />
-      ) : !changes.data ? (
+      ) : !changes.data || !listed ? (
         <ListSkeleton />
       ) : changes.data.length === 0 ? (
         <div className="px-3 py-3 text-caption text-faint-foreground">{t("No file changes.")}</div>
+      ) : listed.length === 0 ? (
+        <div className="px-3 py-3 text-caption text-faint-foreground">{t("Only test files changed.")}</div>
       ) : (
-        <ChangesList key={`${projectId}:${targetKey(target)}`} files={changes.data} tree={target.kind === "worktree" ? target.tree : undefined} />
+        <ChangesList key={`${projectId}:${targetKey(target)}`} files={listed} tree={target.kind === "worktree" ? target.tree : undefined} />
       )}
     </section>
+  )
+}
+
+/** Leaves the test files out of the changes; the number is how many this change has. */
+function HideTests({ changes }: { changes: FileChange[] | undefined }) {
+  const hide = useStore(prefs, (s) => s.hideTests)
+  const tests = useMemo(() => (changes ?? []).filter((f) => isTestFile(f.path)).length, [changes])
+  return (
+    <label title={t("Hide tests")} className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+      <Checkbox checked={hide} onCheckedChange={(v) => prefs.set({ hideTests: v === true })} />
+      <span className="truncate">{t("Hide tests")}</span>
+      {tests > 0 && <span className="tabular text-faint-foreground @max-[260px]/header:hidden">{tests}</span>}
+    </label>
   )
 }
 

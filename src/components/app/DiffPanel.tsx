@@ -19,7 +19,7 @@ import { Segmented } from "@/components/ui/segmented"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip } from "@/components/ui/tooltip"
 import { PanelHeader } from "@/components/layout/LayoutView"
-import { STATUS_TONE } from "./ChangesPanel"
+import { STATUS_TONE, useListed } from "./ChangesPanel"
 import { RefPills } from "./GraphPanel"
 import { FilePreview, ImageCompare } from "./Preview"
 import { PrInfo, PrInfoSkeleton } from "./PullRequests"
@@ -172,7 +172,8 @@ function DiffArea({
   const diffStyle = useStore(prefs, (s) => s.diffStyle)
   const diffView = useStore(prefs, (s) => s.diffView)
   const wrap = useStore(prefs, (s) => s.wrap)
-  const files = loaded ?? []
+  const files = useListed(loaded) ?? []
+  const none = loaded?.length ? t("Only test files changed") : t("No file changes")
   const change = files.find((f) => f.path === file?.path)
 
   return (
@@ -180,7 +181,7 @@ function DiffArea({
       <PanelHeader className="gap-1">
         {change && <span className={cn("w-3.5 shrink-0 text-center font-mono text-caption font-semibold", STATUS_TONE[change.status])}>{STATUS_LETTER[change.status]}</span>}
         {cardOnly ? (
-          <span className="min-w-0 flex-1 truncate text-caption text-faint-foreground">{!loaded ? "" : files.length ? t("Pick a file in Changes") : t("No file changes")}</span>
+          <span className="min-w-0 flex-1 truncate text-caption text-faint-foreground">{!loaded ? "" : files.length ? t("Pick a file in Changes") : none}</span>
         ) : file ? (
           <PathLabel path={file.path} from={change?.oldPath} />
         ) : (
@@ -224,10 +225,10 @@ function DiffArea({
         ) : (
           <Suspense fallback={null}>
             <Pool>
-              {diffView === "all" ? (
+              {diffView === "all" && (files.length || !loaded?.length) ? (
                 <ContinuousDiff projectId={projectId} target={target} files={files} />
               ) : !change ? (
-                loaded && <Hint>{files.length ? t("Pick a file in Changes") : t("No file changes")}</Hint>
+                loaded && <Hint>{files.length ? t("Pick a file in Changes") : none}</Hint>
               ) : isImage(change.path) && !isSvg(change.path) ? (
                 <ImageCompare projectId={projectId} target={target} change={change} images={files.filter((f) => isImage(f.path) && !isSvg(f.path))} />
               ) : (

@@ -29,6 +29,7 @@ describe("file icons", () => {
   it("reads the last part of a joined folder chain", () => {
     expect(folderType("packages/web/src").kind).toBe("code")
     expect(folderType("node_modules").kind).toBe("deps")
+    expect(folderType("docs/specs").kind).toBe("docs")
     expect(folderType("whatever").kind).toBe("folder")
   })
 })
