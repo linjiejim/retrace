@@ -8,7 +8,7 @@ const { clickFile, commands, currentSection, openFile, openPullRequest, pickIssu
 const { setExtensions } = await import("./extensions")
 const { queryClient } = await import("./query")
 const { branchOfTab, buildTabs, compareOf, prRemote } = await import("@/hooks/queries")
-const { ui } = await import("./store")
+const { prefs, ui } = await import("./store")
 const { targetOf } = await import("@/hooks/use-project-view")
 const initial = ui.get()
 const tab: Tab = {
@@ -115,6 +115,14 @@ describe("pull request tab", () => {
     ui.set({ selection: { kind: "commit", hash: "c1" } })
     openPullRequest(7)
     expect(ui.get().selection).toEqual({ kind: "commit", hash: "c1" })
+  })
+
+  it("brings hidden test files back when one is asked for", () => {
+    prefs.set({ hideTests: true })
+    openFile({ path: "a.ts", oldPath: null })
+    expect(prefs.get().hideTests).toBe(true)
+    openFile({ path: "a.test.ts", oldPath: null })
+    expect(prefs.get().hideTests).toBe(false)
   })
 
   it("opens as its description, with no file picked", () => {

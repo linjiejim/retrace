@@ -12,6 +12,7 @@ import type { ExtCommand, ExtProjectRef, ExtSection } from "@/ext"
 import { activateWorkspace, extSection, shell } from "./extensions"
 import { repoOf } from "./github"
 import type { IssueDetail, Issues, ItemState, Label, Overview, Project, PullRequest, PullRequests, StateChange } from "./types"
+import { isTestFile } from "./test-files"
 import { checkForUpdates } from "./updater"
 import { zoomIn, zoomOut, zoomReset } from "./zoom"
 import { boardQuery, branchKey, invalidateProject, prKey, summaryQuery, treeKey } from "@/hooks/queries"
@@ -187,6 +188,8 @@ export function isPrTab(): boolean {
 }
 
 export function openFile(file: { path: string; oldPath: string | null }) {
+  // Asked for by name (a review comment, See changes): a test file brings the hidden ones back.
+  if (prefs.get().hideTests && isTestFile(file.path)) prefs.set({ hideTests: false })
   ui.set({ file, noFile: false, focusArea: "changes", jump: Date.now(), diffOpen: true })
 }
 

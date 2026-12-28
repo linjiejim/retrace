@@ -10,6 +10,7 @@ import type { FileChange, Target } from "@/lib/types"
 import { useFilePair, usePatch } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { isImage, isSvg } from "@/lib/filetype"
+import { isTestFile } from "@/lib/test-files"
 import { t } from "@/lib/i18n"
 import { ImageStrip } from "./Preview"
 import { NoteStack, type NoteLayer } from "./NoteCard"
@@ -125,6 +126,7 @@ export function ContinuousDiff({ projectId, target, files }: { projectId: string
   const order = useStore(ui, (s) => s.fileOrder)
   // The patch only says "binary" for images: they get their own before/after strip at the top.
   const images = useMemo(() => files.filter((f) => isImage(f.path) && !isSvg(f.path)), [files])
+  const hideTests = useStore(prefs, (s) => s.hideTests)
   const items = useMemo((): CodeViewDiffItem[] => {
     if (!patch.data?.patch) return []
     const skip = new Set(images.map((f) => f.path))
@@ -132,10 +134,10 @@ export function ContinuousDiff({ projectId, target, files }: { projectId: string
     // Follow the changes list's order so ↑↓ and scrolling agree.
     const rank = new Map(order.map((p, i) => [p, i]))
     return parsed
-      .filter((fileDiff) => !skip.has(fileDiff.name))
+      .filter((fileDiff) => !skip.has(fileDiff.name) && !(hideTests && isTestFile(fileDiff.name)))
       .map((fileDiff) => ({ id: fileDiff.name, type: "diff" as const, fileDiff }))
       .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9))
-  }, [patch.data, order, images])
+  }, [patch.data, order, images, hideTests])
   const pick = useLinePick((r, at) => {
     const item = items.find((i) => i.id === r.id)
     if (!item) return

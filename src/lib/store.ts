@@ -89,6 +89,8 @@ export interface Prefs {
   listMode: "tree" | "list"
   /** Left of the diff: this selection's changes, or every file in the selected version. */
   changesMode: "changes" | "files"
+  /** Changes leave out test files (lib/test-files.ts): the list and the diff read continuously. */
+  hideTests: boolean
   /** The Files section lists only the files agents work by (lib/agent-files.ts). */
   agentFilesOnly: boolean
   /** Width of the Files section's tree. */
@@ -162,6 +164,7 @@ const defaults: Prefs = {
   diffView: "file",
   listMode: "tree",
   changesMode: "changes",
+  hideTests: false,
   agentFilesOnly: false,
   filesWidth: FILES_WIDTH,
   rendered: true,

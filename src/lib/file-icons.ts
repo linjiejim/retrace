@@ -2,6 +2,7 @@
 // Colours are the graph's lane tokens, so every theme follows light and dark mode.
 
 import { agentFile } from "./agent-files"
+import { isTestName } from "./test-files"
 
 export type FileKind =
   | "agent"
@@ -138,11 +139,11 @@ const BY_NAME: Record<string, FileType> = {
 
 const README = /^readme(\.|$)/
 const LICENSE = /^(license|licence|copying)(\.|$)/
-const TEST = /(\.(test|spec)\.[cm]?[jt]sx?$|_test\.(go|py)$|^test_.*\.py$)/
 const TOOL_CONFIG = /\.config\.[cm]?[jt]s$|^tsconfig.*\.json$|^\.(prettierrc|eslintrc|babelrc|npmrc|nvmrc)/
 
 export function fileType(path: string): FileType {
-  const name = (path.split("/").pop() ?? path).toLowerCase()
+  const cased = path.split("/").pop() ?? path
+  const name = cased.toLowerCase()
   // What coding agents work by, whatever its extension: found at a glance in a list of files.
   if (agentFile(path)) return ft("agent", "primary", "AG")
   const byName = BY_NAME[name]
@@ -150,7 +151,7 @@ export function fileType(path: string): FileType {
   if (README.test(name)) return ft("readme", "lane-1", "RM")
   if (LICENSE.test(name)) return ft("license", "lane-2", "LI")
   if (name === ".env" || name.startsWith(".env.")) return ft("env", "lane-2", "EN")
-  if (TEST.test(name)) return ft("test", "lane-4", "TE")
+  if (isTestName(cased)) return ft("test", "lane-4", "TE")
   if (TOOL_CONFIG.test(name)) return ft("config", "lane-6", "CF")
   if (name.endsWith(".d.ts")) return ft("code", "primary", "DT")
   const dot = name.lastIndexOf(".")
@@ -161,8 +162,8 @@ export function fileType(path: string): FileType {
 const FOLDERS: Record<string, [FolderKind, Tone]> = {}
 const folders = (names: string, kind: FolderKind, tone: Tone) => names.split(" ").forEach((n) => (FOLDERS[n] = [kind, tone]))
 folders("src source lib app apps packages crates components pages routes", "code", "primary")
-folders("test tests __tests__ spec specs e2e fixtures", "test", "lane-4")
-folders("docs doc documentation guides", "docs", "lane-1")
+folders("test tests __tests__ spec e2e fixtures", "test", "lane-4")
+folders("docs doc documentation guides specs", "docs", "lane-1")
 folders(".github .vscode .idea .claude .husky .devcontainer config configs scripts tools", "config", "lane-6")
 folders("node_modules vendor target dist build out .next .turbo coverage", "deps", "faint")
 folders("assets public static images img icons fonts media styles", "assets", "lane-2")
