@@ -159,8 +159,10 @@ export function DialogHeader({
   )
 }
 
+// From its own height (`flex-auto`), not from none (`flex-1`): in a box as tall as its content (`h-fit` above)
+// WebKit, the Tauri window's engine, left the body at its padding, a form 16px high. The same in Chrome.
 export function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-2 [scrollbar-gutter:stable]", className)} {...props} />
+  return <div className={cn("min-h-0 flex-auto overflow-y-auto px-5 py-2 [scrollbar-gutter:stable]", className)} {...props} />
 }
 
 /** Secondary left of primary, right-aligned. On phones the buttons share the row. */
