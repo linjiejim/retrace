@@ -138,8 +138,8 @@ export interface NotedFile {
 }
 
 /**
- * Notes as a task to paste or hand over: what the line numbers are of, then each file with its notes,
- * each with its lines and what they say now (or said, when they're gone).
+ * Notes as a task to paste: what the line numbers are of, then each file with its notes, each with
+ * its lines and what they say now (or said, when they're gone).
  */
 export function notesTask({ repo, branch, commit, unpushed, files }: { repo: string; branch: string | null; commit: string | null; unpushed: boolean; files: NotedFile[] }): string {
   const version = [branch, commit?.slice(0, 7)].filter(Boolean).join(" ")

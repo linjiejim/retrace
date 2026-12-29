@@ -28,7 +28,7 @@ import { FilePreview } from "./Preview"
 /**
  * The Files section: a project's files as they are on disk, the tree on the left and the picked file
  * on the right. The files agents work by stand out in the tree and can be listed on their own, and
- * notes can be written on any file, to hand over or copy (`Notes.tsx`).
+ * notes can be written on any file, to copy as a task (`Notes.tsx`).
  */
 export function FilesSection({ projectId, overview }: { projectId: string; overview: Overview }) {
   const { tabs, trunk } = useProjectView()

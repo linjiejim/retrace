@@ -1,6 +1,6 @@
 import type { GhSection, SortKey } from "./board"
 import { createStore } from "./observable"
-import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, DEFAULT_SHELL_LAYOUT, FOCUS_PANELS, fitViews, hostSlots, isValid, PANELS, SHELL_PANELS, type Node } from "./layout"
+import { DEFAULT_FOCUS_LAYOUT, DEFAULT_LAYOUT, FOCUS_PANELS, isValid, type Node } from "./layout"
 import type { Candidate } from "./types"
 import type { LangPref } from "./i18n"
 
@@ -51,10 +51,7 @@ export interface UiState {
   adding: AddState | null
   /** A fetch from the remote is running. */
   fetching: boolean
-  /**
-   * What the graph area shows: the commits, or the project's issues, pull requests or Actions runs,
-   * or a section a host app adds (src/ext.ts). The same for every project.
-   */
+  /** What the graph area shows: the commits, or the project's issues, pull requests or Actions runs. The same for every project. */
   section: Section
   /** A day picked on Home's heatmap (`YYYY-MM-DD`): the Commits list scrolls to it, then clears it. */
   commitDay: string | null
@@ -69,16 +66,14 @@ export interface UiState {
   filesTree: Record<string, string>
   /** Notes can be written on the file shown in the Files section. */
   noting: boolean
-  /** What is picked in each host section (its row's key), for the current project. */
-  picks: Record<string, string>
   /** ↑ / ↓ in the PR section: the row to open with → or Enter (opening each would read and fetch it). */
   prCursor: number | null
   /** The filter typed in a GitHub section or in Files. */
   ghQuery: string
 }
 
-/** The built-in sections, or a host app's own (its `ExtSection.id`). `home`: the project at a glance, first and where a project opens. */
-export type Section = "home" | "files" | "commits" | GhSection | (string & {})
+/** `home`: the project at a glance, first and where a project opens. */
+export type Section = "home" | "files" | "commits" | GhSection
 
 export const isGhSection = (s: string): s is GhSection => s === "issues" || s === "prs" || s === "actions"
 
@@ -109,8 +104,6 @@ export interface Prefs {
   layout: Node
   /** Focus mode's own split (the file list and the diff). */
   focusLayout: Node
-  /** The layout in a host's shell (src/ext.ts `shell`): only its sizes change. */
-  shellLayout: Node
   projectsCollapsed: boolean
   /** Graph: also draw the other local branches, and optionally remote ones. */
   otherBranches: boolean
@@ -175,7 +168,6 @@ const defaults: Prefs = {
   wrap: false,
   layout: DEFAULT_LAYOUT,
   focusLayout: DEFAULT_FOCUS_LAYOUT,
-  shellLayout: DEFAULT_SHELL_LAYOUT,
   projectsCollapsed: false,
   otherBranches: false,
   remoteBranches: false,
@@ -196,7 +188,6 @@ function loadPrefs(): Prefs {
     const saved = { ...defaults, ...stored }
     if (!isValid(saved.layout)) saved.layout = DEFAULT_LAYOUT
     if (!isValid(saved.focusLayout, FOCUS_PANELS)) saved.focusLayout = DEFAULT_FOCUS_LAYOUT
-    if (!isValid(saved.shellLayout, SHELL_PANELS)) saved.shellLayout = DEFAULT_SHELL_LAYOUT
     if (typeof saved.zoom !== "number" || !(saved.zoom >= 0.5 && saved.zoom <= 2)) saved.zoom = 1
     return saved
   } catch {
@@ -211,18 +202,6 @@ let previewing = false
 prefs.subscribe(() => {
   if (!previewing) savePrefs()
 })
-
-/**
- * The saved layouts with the host's views (src/ext.ts `views`), once the host is known (`mount`):
- * new ones go in at the right edge, ones it no longer has go. Without a host: nothing changes.
- */
-export function fitHostViews() {
-  const p = prefs.get()
-  const hosts = hostSlots()
-  const layout = fitViews(p.layout, PANELS, hosts)
-  const focusLayout = fitViews(p.focusLayout, FOCUS_PANELS, hosts)
-  if (layout !== p.layout || focusLayout !== p.focusLayout) prefs.set({ layout, focusLayout })
-}
 
 /** Change the prefs on screen only (a divider mid-drag); `savePrefs()`, or the next `prefs.set`, stores them. */
 export function previewPrefs(patch: Partial<Prefs>) {
@@ -265,7 +244,6 @@ export const ui = createStore<UiState>({
   filesAt: {},
   filesTree: {},
   noting: false,
-  picks: {},
   prCursor: null,
   ghQuery: "",
 })

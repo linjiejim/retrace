@@ -1,13 +1,12 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { GripVertical } from "lucide-react"
-import { edgesOf, hostView, isBuiltin, minSize, movePanel, PANEL_TITLE, removePanel, resize, type Edges, type Node, type PanelId, type Side } from "@/lib/layout"
+import { edgesOf, minSize, movePanel, PANEL_TITLE, removePanel, resize, type Edges, type Node, type PanelId, type Side } from "@/lib/layout"
 import { createStore, prefs, previewPrefs, savePrefs, useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { t } from "@/lib/i18n"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { Tooltip } from "@/components/ui/tooltip"
 import { Logo } from "@/components/app/Logo"
-import { shell } from "@/lib/extensions"
 
 interface PanelInfo extends Edges {
   id: PanelId
@@ -20,9 +19,6 @@ export const usePanel = () => useContext(PanelContext)
 const INSIDE: PanelInfo = { id: "diff", top: false, left: false, editable: false }
 /** A part inside a view with a `PanelHeader` of its own: a plain one, no grip, no title bar. */
 export const InsidePanel = ({ children }: { children: ReactNode }) => <PanelContext.Provider value={INSIDE}>{children}</PanelContext.Provider>
-
-/** A view's name, as shown: the built-in ones through t(), a host's as the host gave it. */
-const titleOf = (id: PanelId) => (isBuiltin(id) ? t(PANEL_TITLE[id]) : (hostView(id)?.title ?? id))
 
 const drag = createStore<{ id: PanelId | null; target: PanelId | null; side: Side | null; x: number; y: number }>({
   id: null,
@@ -70,42 +66,34 @@ function startDrag(id: PanelId, e: React.PointerEvent) {
 /**
  * The bar on top of every view: title-bar height and traffic-light inset when it touches those
  * edges. It is a size container (`@container/header`), so views hide secondary controls when narrow.
- * The view in the window's top-left corner also carries the logo (not in a host's shell, src/ext.ts).
+ * The view in the window's top-left corner also carries the logo.
  */
 export function PanelHeader({ children, className }: { children?: ReactNode; className?: string }) {
   const { id, top, left, editable } = usePanel()
-  // In a host's shell its sidebar has the window's corner (the traffic lights and the logo).
-  const corner = top && left && !shell()
-  // With no grip in front (a host's shell, focus mode) the content starts where the rows under it do:
-  // the graph's sections over its second row's first icon (20px), the others over their list (12px).
-  const start = editable ? "pl-0.5" : id === "graph" ? "pl-5" : "pl-3"
   return (
     <div
       data-tauri-drag-region={top || undefined}
       className={cn(
         "group/header @container/header flex min-w-0 shrink-0 items-center gap-1 overflow-hidden border-b pr-2",
         top ? "h-[38px]" : "h-[34px]",
-        corner ? "pl-[74px]" : start,
+        // With no grip in front (focus mode, `InsidePanel`) the content starts where the rows under it do.
+        top && left ? "pl-[74px]" : editable ? "pl-0.5" : "pl-3",
         className,
       )}
     >
-      {editable && <Tooltip content={t("Drag “{name}” to rearrange", { name: titleOf(id) })} delayDuration={600}>
+      {editable && <Tooltip content={t("Drag “{name}” to rearrange", { name: t(PANEL_TITLE[id]) })} delayDuration={600}>
         <button
-          aria-label={t("Move “{name}”", { name: titleOf(id) })}
+          aria-label={t("Move “{name}”", { name: t(PANEL_TITLE[id]) })}
           onPointerDown={(e) => startDrag(id, e)}
           className="inline-flex h-6 w-4 shrink-0 cursor-grab items-center justify-center rounded-xs text-faint-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/header:opacity-100"
         >
           <GripVertical className="size-3.5" />
         </button>
       </Tooltip>}
-      {corner && <Brand />}
+      {top && left && <Logo className="mr-1.5" />}
       {children}
     </div>
   )
-}
-
-function Brand() {
-  return <Logo className="mr-1.5" />
 }
 
 const OVERLAY: Record<Side, string> = {
@@ -154,7 +142,7 @@ function DragLabel() {
   if (!dragging) return null
   return (
     <div className="pointer-events-none fixed z-(--z-overlay) rounded-sm bg-inverse px-2 py-1 text-caption text-inverse-foreground" style={{ left: x + 12, top: y + 12 }}>
-      {t("Move “{name}”", { name: titleOf(dragging) })} · {t("Esc to cancel")}
+      {t("Move “{name}”", { name: t(PANEL_TITLE[dragging]) })} · {t("Esc to cancel")}
     </div>
   )
 }
@@ -164,7 +152,7 @@ function visible(node: Node, hidden: Set<PanelId>): boolean {
 }
 
 /** Which saved layout a view tree is: the main one, or focus mode's. */
-type LayoutKey = "layout" | "focusLayout" | "shellLayout"
+type LayoutKey = "layout" | "focusLayout"
 
 function Divider(props: { dir: "row" | "column"; path: number[]; a: number; b: number; mins: [number, number]; layout: Node; layoutKey: LayoutKey }) {
   const { dir, path, a, b, mins, layout, layoutKey } = props

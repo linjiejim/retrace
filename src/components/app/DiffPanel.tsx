@@ -1,8 +1,7 @@
 import { lazy, Suspense } from "react"
 import { ChevronDown, ChevronRight, ChevronUp, Columns2, ExternalLink, FileText, Files, GitCompareArrows, GitPullRequest, History, Maximize2, Minimize2, Rows2, WrapText, X } from "lucide-react"
 import { closeDiff, openFile, openLink, openPullRequest, showFileHistory } from "@/lib/commands"
-import { appName, extSection } from "@/lib/extensions"
-import { prNumber, prUrl, repoOf } from "@/lib/github"
+import { prNumber, prUrl } from "@/lib/github"
 import { isImage, isMarkdown, isSvg } from "@/lib/filetype"
 import { dateTime, shortHash } from "@/lib/display"
 import { keyNav } from "@/lib/keys"
@@ -32,19 +31,14 @@ const SingleDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.Si
 const ContinuousDiff = lazy(() => import("./DiffViews").then((m) => ({ default: m.ContinuousDiff })))
 
 /**
- * The detail area: in the Issues and Actions sections the picked issue or run, in a host app's
- * section its own detail; otherwise the diff of the picked change, or (when the left view lists all
- * files) a preview of the picked file. A selected commit shows its message on top, a pull request its card.
+ * The detail area: in the Issues and Actions sections the picked issue or run; otherwise the diff
+ * of the picked change, or (when the left view lists all files) a preview of the picked file. A
+ * selected commit shows its message on top, a pull request its card.
  */
 export function DiffPanel() {
   const section = useSection()
-  const projectId = useStore(ui, (s) => s.projectId)
-  const picked = useStore(ui, (s) => s.picks[section] ?? null)
-  const webUrl = useOverview(projectId).data?.webUrl ?? null
   if (section === "issues") return <IssuePane close={<CloseButton />} />
   if (section === "actions") return <RunPane close={<CloseButton />} />
-  const host = extSection(section)
-  if (host && projectId) return <host.Detail project={{ id: projectId, repo: repoOf(webUrl) }} picked={picked} close={<CloseButton />} />
   return <CodeDetail />
 }
 
@@ -358,7 +352,7 @@ function CommitInfo({ projectId, hash, trunk, fill }: { projectId: string; hash:
             )}
             {pr && webUrl && inApp && (
               <span className="-my-1 -mr-1.5 inline-flex shrink-0 items-center">
-                <Tooltip content={t("See PR #{n} here", { n: pr, name: appName() })}>
+                <Tooltip content={t("See PR #{n} here", { n: pr })}>
                   <Button size="sm" variant="ghost" onClick={() => openPullRequest(pr)}>
                     <GitPullRequest />
                     PR #{pr}

@@ -6,7 +6,6 @@ import { useAppearance, type Appearance } from "@/lib/appearance"
 import { run } from "@/lib/commands"
 import { t, type LangPref } from "@/lib/i18n"
 import { prefs as uiPrefs, useStore, type FileIconTheme } from "@/lib/store"
-import { appName, extensions, updaterEnabled } from "@/lib/extensions"
 import { checkForUpdates } from "@/lib/updater"
 import type { Prefs } from "@/lib/types"
 import { usePrefs } from "@/hooks/queries"
@@ -53,7 +52,7 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
       >
         <DialogHeader title={t("Settings")} />
         <DialogBody className="pb-5">
-          <RetraceSettings dialog />
+          <Sections />
           <SettingsSection variant="grouped" icon={<LayoutPanelLeft />} title={t("Layout")}>
             <SettingRow
               label={t("Restore default layout")}
@@ -71,7 +70,7 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
               }
             />
           </SettingsSection>
-          {inTauri && updaterEnabled() && (
+          {inTauri && (
             <UpdatesSection
               onWhatsNew={() => {
                 onOpenChange(false)
@@ -85,36 +84,10 @@ export function SettingsDialog({ open, onOpenChange, onWhatsNew }: { open: boole
   )
 }
 
-/** The theme (system, light, dark): in Appearance here, wherever a host's settings page keeps it (src/ext.ts). */
-export function ThemeSetting() {
-  const { preference, setAppearance } = useAppearance()
-  return (
-    <SettingRow
-      label={t("Theme")}
-      control={
-        <Segmented<Appearance>
-          size="sm"
-          value={preference}
-          onValueChange={setAppearance}
-          options={[
-            { value: "system", label: t("System") },
-            { value: "light", label: t("Light") },
-            { value: "dark", label: t("Dark") },
-          ]}
-        />
-      }
-    />
-  )
-}
-
-/**
- * Retrace's settings, as grouped sections: appearance, repositories, open with. In the dialog
- * (`dialog`) with the theme and the file icons; on a host's page (src/ext.ts `shell`) without them
- * (the host keeps its own theme row, and its file icons stay as they are). The Language row only
- * while the host hasn't fixed the language.
- */
-export function RetraceSettings({ dialog = false }: { dialog?: boolean }) {
+/** Appearance, repositories and open with: a component of their own, so the settings are read when the dialog opens. */
+function Sections() {
   const qc = useQueryClient()
+  const { preference, setAppearance } = useAppearance()
   const server = usePrefs()
   const diffStyle = useStore(uiPrefs, (s) => s.diffStyle)
   const wrap = useStore(uiPrefs, (s) => s.wrap)
@@ -135,25 +108,37 @@ export function RetraceSettings({ dialog = false }: { dialog?: boolean }) {
 
   return (
     <>
-      <SettingsSection variant="grouped" icon={<Palette />} title={dialog ? t("Appearance") : t("Diff")}>
-        {!extensions().language && (
-          <SettingRow
-            label={t("Language")}
-            control={
-              <Segmented<LangPref>
-                size="sm"
-                value={language}
-                onValueChange={(v) => uiPrefs.set({ language: v })}
-                options={[
-                  { value: "system", label: t("System") },
-                  { value: "zh", label: "中文" }, // i18n-allow: each language is named in itself
-                  { value: "en", label: "English" },
-                ]}
-              />
-            }
-          />
-        )}
-        {dialog && <ThemeSetting />}
+      <SettingsSection variant="grouped" icon={<Palette />} title={t("Appearance")}>
+        <SettingRow
+          label={t("Language")}
+          control={
+            <Segmented<LangPref>
+              size="sm"
+              value={language}
+              onValueChange={(v) => uiPrefs.set({ language: v })}
+              options={[
+                { value: "system", label: t("System") },
+                { value: "zh", label: "中文" }, // i18n-allow: each language is named in itself
+                { value: "en", label: "English" },
+              ]}
+            />
+          }
+        />
+        <SettingRow
+          label={t("Theme")}
+          control={
+            <Segmented<Appearance>
+              size="sm"
+              value={preference}
+              onValueChange={setAppearance}
+              options={[
+                { value: "system", label: t("System") },
+                { value: "light", label: t("Light") },
+                { value: "dark", label: t("Dark") },
+              ]}
+            />
+          }
+        />
         <SettingRow
           label={t("Diff layout")}
           control={
@@ -168,25 +153,23 @@ export function RetraceSettings({ dialog = false }: { dialog?: boolean }) {
             />
           }
         />
-        {dialog && (
-          <SettingRow
-            label={t("File icons")}
-            description={<IconSample theme={fileIcons} />}
-            control={
-              <Segmented<FileIconTheme>
-                size="sm"
-                value={fileIcons}
-                onValueChange={(v) => uiPrefs.set({ fileIcons: v })}
-                options={[
-                  { value: "minimal", label: t("Minimal") },
-                  { value: "outline", label: t("Outline") },
-                  { value: "color", label: t("Color") },
-                  { value: "letters", label: t("Letters") },
-                ]}
-              />
-            }
-          />
-        )}
+        <SettingRow
+          label={t("File icons")}
+          description={<IconSample theme={fileIcons} />}
+          control={
+            <Segmented<FileIconTheme>
+              size="sm"
+              value={fileIcons}
+              onValueChange={(v) => uiPrefs.set({ fileIcons: v })}
+              options={[
+                { value: "minimal", label: t("Minimal") },
+                { value: "outline", label: t("Outline") },
+                { value: "color", label: t("Color") },
+                { value: "letters", label: t("Letters") },
+              ]}
+            />
+          }
+        />
         <SettingRow label={t("Wrap diff lines")} control={<Switch checked={wrap} onCheckedChange={(v) => uiPrefs.set({ wrap: v })} />} />
       </SettingsSection>
       <SettingsSection variant="grouped" icon={<FolderGit2 />} title={t("Repositories")}>
@@ -245,7 +228,7 @@ function IconSample({ theme }: { theme: FileIconTheme }) {
   )
 }
 
-/** The app only: the browser dev bridge has nothing to update (nor has a host app that turns updates off). */
+/** The app only: the browser dev bridge has nothing to update. */
 function UpdatesSection({ onWhatsNew }: { onWhatsNew: () => void }) {
   const autoUpdate = useStore(uiPrefs, (s) => s.autoUpdate)
   const [version, setVersion] = useState<string | null>(null)
@@ -266,7 +249,7 @@ function UpdatesSection({ onWhatsNew }: { onWhatsNew: () => void }) {
         control={<Switch checked={autoUpdate} onCheckedChange={(v) => uiPrefs.set({ autoUpdate: v })} />}
       />
       <SettingRow
-        label={version ? t("{name} {version}", { name: appName(), version }) : appName()}
+        label={version ? t("Retrace {version}", { version }) : "Retrace"}
         control={
           <Button size="sm" loading={checking} onClick={() => void checkNow()}>
             {t("Check now")}
