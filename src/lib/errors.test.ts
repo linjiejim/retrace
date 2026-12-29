@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { errorLine, errorText } from "./errors"
+import { errorLine } from "./errors"
 
 describe("errorLine", () => {
   it("is an Error's message", () => {
@@ -33,12 +33,5 @@ describe("errorLine", () => {
     const line = errorLine(new Error("x".repeat(500)))
     expect(line).toHaveLength(300)
     expect(line.endsWith("…")).toBe(true)
-  })
-})
-
-describe("errorText", () => {
-  it("keeps every line and the whole length, for a log", () => {
-    expect(errorText(new TypeError("first\n  second"))).toBe("TypeError: first\n  second")
-    expect(errorText("x".repeat(500))).toHaveLength(500)
   })
 })

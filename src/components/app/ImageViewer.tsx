@@ -14,8 +14,8 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 /**
  * Pictures opened large over the whole window (`openImages`): always dark, one at a time, ← / → to
  * the others of the set. The browser's own modal <dialog> keeps the focus in it and the page behind still.
- * It can open over a dialog of the kit's (a host's): it's a child of the body, takes its own clicks,
- * and its Esc and clicks aren't the other dialog's to close on.
+ * A child of the body that takes its own clicks: over one of the kit's dialogs, its Esc and clicks
+ * aren't the other dialog's to close on.
  */
 export function ImageViewer() {
   const open = useStore(viewer, (s) => s.images.length > 0)

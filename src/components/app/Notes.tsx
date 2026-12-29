@@ -2,11 +2,11 @@ import { useMemo, useState } from "react"
 import { useQueries } from "@tanstack/react-query"
 import { MessageSquarePlus, MessageSquareText, Trash2 } from "lucide-react"
 import { showFile } from "@/lib/commands"
-import { projectOf } from "@/lib/context"
-import { extensions } from "@/lib/extensions"
+import { repoOf } from "@/lib/github"
 import { notes, notesTask, placeNotes, removeNotes, type Note, type PlacedNote } from "@/lib/notes"
+import { queryClient } from "@/lib/query"
 import { ui, useStore } from "@/lib/store"
-import type { Overview, Target } from "@/lib/types"
+import type { Overview, ProjectSummary, Target } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { t, tp } from "@/lib/i18n"
 import { fileContentQuery, useChanges } from "@/hooks/queries"
@@ -34,10 +34,7 @@ function reveal(id: string, tries = 20) {
   if (tries) setTimeout(() => reveal(id, tries - 1), 60)
 }
 
-/**
- * Under the tree while there are notes: how many (their list a click away), and where they go: the
- * host's button (src/ext.ts `noteAction`), or a copy of them for any agent.
- */
+/** Under the tree while there are notes: how many (their list a click away), and a copy of them for any agent. */
 export function NotesBar({ projectId, overview, tree, target, branch, head }: { projectId: string; overview: Overview; tree: string; target: Target; branch: string | null; head: string | null }) {
   const list = useNotes(tree)
   const changes = useChanges(projectId, target).data
@@ -56,12 +53,12 @@ export function NotesBar({ projectId, overview, tree, target, branch, head }: { 
   if (!list.length) return null
   const ready = texts.every((q) => !q.isPending)
   const task = () => {
-    const project = projectOf(projectId)
+    // The overview goes by the remote the trunk follows, the summary by origin: either may be the one on GitHub.
+    const repo = repoOf(overview.webUrl ?? queryClient.getQueryData<ProjectSummary>(["summary", projectId])?.webUrl)
     // On GitHub as far as this clone knows: some remote branch is at this commit.
     const pushed = !!head && (overview.trunk?.remoteTip === head || overview.branches.some((b) => b.remote && b.tip === head))
-    return notesTask({ repo: project.repo ?? project.name, branch, commit: head, unpushed: !!project.repo && !pushed, files })
+    return notesTask({ repo: repo ?? overview.project.name, branch, commit: head, unpushed: !!repo && !pushed, files })
   }
-  const action = extensions().noteAction
   const ids = list.map((n) => n.id)
   return (
     <div className="flex h-11 shrink-0 items-center gap-1 border-t pl-1.5 pr-2">
@@ -95,8 +92,7 @@ export function NotesBar({ projectId, overview, tree, target, branch, head }: { 
               </li>
             ))}
           </ul>
-          <div className="mt-1 flex justify-end gap-1 border-t pt-1">
-            {action && <CopyButton variant="ghost" value={ready ? task() : ""} disabled={!ready} label={t("Copy notes")} />}
+          <div className="mt-1 flex justify-end border-t pt-1">
             <Button
               size="sm"
               variant="ghost"
@@ -112,26 +108,7 @@ export function NotesBar({ projectId, overview, tree, target, branch, head }: { 
         </PopoverContent>
       </Popover>
       <span className="flex-1" />
-      {action ? (
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!ready}
-          onClick={() =>
-            action.run({
-              project: projectOf(projectId),
-              text: task(),
-              notes: files.flatMap((f) => f.notes.map((n) => ({ id: n.id, path: f.path, lines: n.at, text: n.text }))),
-              done: (gone) => void removeNotes(gone),
-            })
-          }
-        >
-          {action.icon}
-          {action.label}
-        </Button>
-      ) : (
-        <CopyButton variant="primary" value={ready ? task() : ""} disabled={!ready} label={t("Copy notes")} />
-      )}
+      <CopyButton variant="primary" value={ready ? task() : ""} disabled={!ready} label={t("Copy notes")} />
     </div>
   )
 }

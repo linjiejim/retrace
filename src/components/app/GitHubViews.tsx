@@ -45,11 +45,10 @@ import {
   type SavedView,
 } from "@/lib/board"
 import { openLink, pickIssue, pickPr, pickRun, refreshGitHub, showPr, showSection } from "@/lib/commands"
-import { accelerator, appName, extensions, keysLabel, sectionAccelerator } from "@/lib/extensions"
-import type { ExtProjectRef, ExtSection } from "@/ext"
 import { ago, dateTime, duration, relativeTime, shortHash, tildify } from "@/lib/display"
 import { t, tp } from "@/lib/i18n"
 import { keyNav } from "@/lib/keys"
+import { ACCELERATORS, keysLabel } from "@/lib/shortcuts"
 import { DEFAULT_GITHUB_VIEW, prefs, ui, useStore, type GitHubView, type Section } from "@/lib/store"
 import type { CheckState, Issue, IssueDetail, JobLog, Label, Overview, PullRequest, RunJob, Target, WorkflowRun } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -70,11 +69,9 @@ import { PanelHeader } from "@/components/layout/LayoutView"
 import { useBoard, useGithubViewer, useIssue, useIssues, useJobLog, useOverview, usePrList, usePullRequests, useRepoLabels, useRunDetail, useRuns, useTrunkRuns } from "@/hooks/queries"
 import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { Fit, useFitLevel } from "@/hooks/use-fit-level"
-import { inRepo, repoOf } from "@/lib/github"
-import type { TaskThing } from "@/lib/context"
+import { inRepo } from "@/lib/github"
 import { ChecksIcon, headLabel, PrStateIcon, STATE_ICON, Stat, stateLabel } from "./PullRequests"
 import { StateButton, StateMenuItems, type Stateful } from "./StateActions"
-import { TaskActions } from "./TaskActions"
 import { EditLabels, LabelChip, LabelPicker, Labels } from "./LabelPicker"
 import { LabelGroupsDialog, ViewMenu } from "./ViewMenu"
 
@@ -113,9 +110,9 @@ function useShownPr(projectId: string | null) {
 
 /**
  * The graph area's title row: which section the area shows (all of them, or the first three without
- * GitHub, then a host app's own), with what needs a look.
+ * GitHub), with what needs a look.
  */
-export function SectionTabs({ projectId, overview, section, hosts }: { projectId: string; overview: Overview; section: Section; hosts: ExtSection[] }) {
+export function SectionTabs({ projectId, overview, section }: { projectId: string; overview: Overview; section: Section }) {
   const fit = useContext(Fit)
   const github = !!overview.webUrl
   const issues = useIssues(projectId, "open", github).data
@@ -123,15 +120,15 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
   const trunkRuns = useTrunkRuns(projectId, github).data
   const red = trunkRuns?.state === "ok" ? failingOnTrunk(trunkRuns.items, overview.trunk?.name ?? null) : []
   const items: { id: Section; icon: LucideIcon; label: string; key: string; count: number | null }[] = [
-    { id: "home", icon: House, label: t("Home"), key: keysLabel(accelerator("showHome")), count: null },
+    { id: "home", icon: House, label: t("Home"), key: keysLabel(ACCELERATORS.showHome), count: null },
     // The same word in both languages, like its neighbours (the word for a file list is translated).
-    { id: "files", icon: Files, label: "Files", key: keysLabel(accelerator("showFiles")), count: null },
-    { id: "commits", icon: GitCommitHorizontal, label: t("Commits"), key: keysLabel(accelerator("showCommits")), count: null },
+    { id: "files", icon: Files, label: "Files", key: keysLabel(ACCELERATORS.showFiles), count: null },
+    { id: "commits", icon: GitCommitHorizontal, label: t("Commits"), key: keysLabel(ACCELERATORS.showCommits), count: null },
     ...(github
       ? [
-          { id: "issues", icon: CircleDot, label: t("Issues"), key: keysLabel(accelerator("showIssues")), count: issues?.state === "ok" ? issues.total : null },
-          { id: "prs", icon: GitPullRequest, label: t("PRs"), key: keysLabel(accelerator("showPrs")), count: pulls?.state === "ok" ? pulls.items.length : null },
-          { id: "actions", icon: Workflow, label: t("Actions"), key: keysLabel(accelerator("showActions")), count: null },
+          { id: "issues" as const, icon: CircleDot, label: t("Issues"), key: keysLabel(ACCELERATORS.showIssues), count: issues?.state === "ok" ? issues.total : null },
+          { id: "prs" as const, icon: GitPullRequest, label: t("PRs"), key: keysLabel(ACCELERATORS.showPrs), count: pulls?.state === "ok" ? pulls.items.length : null },
+          { id: "actions" as const, icon: Workflow, label: t("Actions"), key: keysLabel(ACCELERATORS.showActions), count: null },
         ]
       : []),
   ]
@@ -139,6 +136,7 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
     // The kit's underline tabs, so they read apart from the trees and branches (buttons) under them.
     <div role="tablist" data-tauri-drag-region aria-label={t("What the area shows")} className="flex h-full shrink-0 items-stretch gap-4">
       {items.map((it) => {
+        const on = it.id === section
         const failing = it.id === "actions" && red.length > 0
         const name = failing
           ? `${it.label} · ${tp("{n} workflow failing on {trunk}", "{n} workflows failing on {trunk}", red.length, { trunk: overview.trunk?.name ?? "" })}`
@@ -146,73 +144,32 @@ export function SectionTabs({ projectId, overview, section, hosts }: { projectId
             ? `${it.label} ${it.count}`
             : it.label
         return (
-          <SectionTab key={it.id} id={it.id} on={it.id === section} name={name} shortcut={it.key} icon={it.icon} label={it.label}>
-            {fit < 1 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
-            {failing && (
-              <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
-                <CircleX className="size-3.5" />
-                {fit < 1 && red.length}
-              </span>
-            )}
-          </SectionTab>
+          <Tooltip key={it.id} content={`${name}  ${it.key}`} side="bottom" delayDuration={500}>
+            <button
+              role="tab"
+              aria-selected={on}
+              aria-label={name}
+              onClick={() => showSection(it.id)}
+              className={cn(
+                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xs text-body font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground",
+                "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity after:duration-(--duration-fast)",
+                on && "text-foreground after:opacity-100",
+              )}
+            >
+              <it.icon className="size-4 shrink-0" />
+              {fit < 2 && <span>{it.label}</span>}
+              {fit < 1 && it.count !== null && <span className="tabular font-normal text-faint-foreground">{it.count}</span>}
+              {failing && (
+                <span className="inline-flex items-center gap-0.5 font-normal text-destructive">
+                  <CircleX className="size-3.5" />
+                  {fit < 1 && red.length}
+                </span>
+              )}
+            </button>
+          </Tooltip>
         )
       })}
-      {hosts.map((h, i) => (
-        <HostTab key={h.id} section={h} project={{ id: projectId, repo: repoOf(overview.webUrl) }} on={h.id === section} shortcut={keysLabel(sectionAccelerator(i)) || null} />
-      ))}
     </div>
-  )
-}
-
-/** A host section's tab: its number from the host (`useCount`), in the warning colour when it says so. */
-function HostTab({ section: h, project, on, shortcut }: { section: ExtSection; project: ExtProjectRef; on: boolean; shortcut: string | null }) {
-  const fit = useContext(Fit)
-  const count = h.useCount?.(project)
-  const name = count ? [`${h.label} ${count.n}`, count.hint].filter(Boolean).join(" · ") : h.label
-  return (
-    <SectionTab id={h.id} on={on} name={name} shortcut={shortcut} icon={h.icon} label={h.label}>
-      {fit < 1 && count && <span className={cn("tabular font-normal", count.alert ? "text-warning" : "text-faint-foreground")}>{count.n}</span>}
-    </SectionTab>
-  )
-}
-
-function SectionTab({
-  id,
-  on,
-  name,
-  shortcut,
-  icon: Icon,
-  label,
-  children,
-}: {
-  id: Section
-  on: boolean
-  /** The tab's accessible name and tooltip: its label and what its number says. */
-  name: string
-  shortcut: string | null
-  icon: React.ComponentType<{ className?: string }>
-  label: string
-  children?: React.ReactNode
-}) {
-  const fit = useContext(Fit)
-  return (
-    <Tooltip content={shortcut ? `${name}  ${shortcut}` : name} side="bottom" delayDuration={500}>
-      <button
-        role="tab"
-        aria-selected={on}
-        aria-label={name}
-        onClick={() => showSection(id)}
-        className={cn(
-          "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xs text-body font-medium text-muted-foreground transition-colors duration-(--duration-fast) hover:text-foreground",
-          "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity after:duration-(--duration-fast)",
-          on && "text-foreground after:opacity-100",
-        )}
-      >
-        <Icon className="size-4 shrink-0" />
-        {fit < 2 && <span>{label}</span>}
-        {children}
-      </button>
-    </Tooltip>
   )
 }
 
@@ -949,9 +906,9 @@ function RowLabels({ labels }: { labels: Label[] }) {
 /**
  * One row of the issues, pull requests or runs, all laid out alike in two lines: the title and when,
  * then what it is (number, people, branch, labels) and, on the right, its state (comments, checks,
- * how long it took). A host app's section lays its rows out with it too (not promised by src/ext.ts).
+ * how long it took).
  */
-export function ListRow({
+function ListRow({
   id,
   current,
   onOpen,
@@ -995,7 +952,7 @@ export function ListRow({
 }
 
 /** What a menu trigger around a row hands it (its handlers, ref and state), passed on to the button. */
-export type RowProps = Omit<React.ComponentProps<"button">, "onClick" | "className" | "title">
+type RowProps = Omit<React.ComponentProps<"button">, "onClick" | "className" | "title">
 
 function IssueRow({ issue: i, labels = i.labels, current, onOpen, ...rest }: RowProps & { issue: Issue; labels?: Label[]; current: boolean; onOpen: () => void }) {
   const prs = activePrs(i)
@@ -1186,7 +1143,7 @@ function PrLink({ n, title, state, draft, url }: { n: number; title?: string; st
   const elsewhere = !!url && (!webUrl || !inRepo(url, webUrl, "pull/"))
   const tone = state === "merged" ? "text-primary" : state === "closed" ? "text-destructive" : draft ? "text-faint-foreground" : "text-success"
   return (
-    <Tooltip content={elsewhere ? t("Open PR #{n} in the browser", { n }) : t("See PR #{n} here", { n, name: appName() })}>
+    <Tooltip content={elsewhere ? t("Open PR #{n} in the browser", { n }) : t("See PR #{n} here", { n })}>
       <button
         onClick={() => (elsewhere ? openLink(url!) : showPr(n))}
         className="-mx-1 inline-flex max-w-full items-center gap-1.5 rounded-xs px-1 text-left hover:bg-accent"
@@ -1200,16 +1157,10 @@ function PrLink({ n, title, state, draft, url }: { n: number; title?: string; st
   )
 }
 
-/**
- * "Copy as task". A host app's own buttons for the same thing (src/ext.ts `taskActions`, none in
- * Retrace itself) come first, and Copy as task steps back to a quieter button after them.
- */
-function TaskButton({ value, hint, disabled, thing }: { value: string; hint: string; disabled?: boolean; thing: TaskThing }) {
-  const hosted = !!extensions().taskActions?.length
+function TaskButton({ value, hint, disabled }: { value: string; hint: string; disabled?: boolean }) {
   return (
     <div className="flex items-center gap-3">
-      <TaskActions thing={thing} />
-      <CopyButton value={value} label={t("Copy as task")} disabled={disabled} variant={hosted ? "ghost" : undefined} />
+      <CopyButton value={value} label={t("Copy as task")} disabled={disabled} />
       <span className="text-caption text-muted-foreground">{hint}</span>
     </div>
   )
@@ -1218,9 +1169,7 @@ function TaskButton({ value, hint, disabled, thing }: { value: string; hint: str
 function IssueText({ detail: d, md }: { detail: IssueDetail; md: (text: string) => React.ReactNode }) {
   return (
     <>
-      <section data-excerpt="body" className="border-t pt-4 text-body">
-        {d.body.trim() ? md(d.body) : <p className="text-muted-foreground">{t("No description.")}</p>}
-      </section>
+      <section className="border-t pt-4 text-body">{d.body.trim() ? md(d.body) : <p className="text-muted-foreground">{t("No description.")}</p>}</section>
       {d.comments.length > 0 && (
         <section className="space-y-5 border-t pt-4">
           <h3 className="text-small font-medium text-muted-foreground">
@@ -1228,7 +1177,7 @@ function IssueText({ detail: d, md }: { detail: IssueDetail; md: (text: string) 
             {d.moreComments && ` · ${t("the latest {n} shown", { n: d.comments.length })}`}
           </h3>
           {d.comments.map((c, i) => (
-            <article key={`${c.url}-${i}`} data-excerpt="comment" data-excerpt-url={c.url} data-excerpt-author={c.author} className="space-y-1.5">
+            <article key={`${c.url}-${i}`} className="space-y-1.5">
               <div className="flex items-center gap-1.5 text-small">
                 <span className="font-medium">{c.author}</span>
                 {c.at && <span className="text-faint-foreground" title={dateTime(c.at)}>{ago(c.at)}</span>}
@@ -1289,13 +1238,7 @@ export function IssuePane({ close }: { close: React.ReactNode }) {
             </h2>
           )}
           {issue && projectId && <IssueFacts key={`${projectId}:${issue.number}`} projectId={projectId} issue={issue} />}
-          {q.data && (
-            <TaskButton
-              value={issueTask(repo, q.data)}
-              hint={t("Title, link, text and every comment, for Claude Code or Codex.")}
-              thing={{ issue: { number: q.data.issue.number, title: q.data.issue.title, url: q.data.issue.url } }}
-            />
-          )}
+          {q.data && <TaskButton value={issueTask(repo, q.data)} hint={t("Title, link, text and every comment, for Claude Code or Codex.")} />}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />
           ) : !q.data ? (
@@ -1405,12 +1348,7 @@ export function RunPane({ close }: { close: React.ReactNode }) {
             />
           )}
           {run?.state === "failure" && q.data && (
-            <TaskButton
-              value={runTask(repo, q.data, logOf)}
-              disabled={logsReading}
-              hint={logsReading ? t("Reading the failed jobs' logs…") : t("What failed and the end of each failed job's log, for Claude Code or Codex.")}
-              thing={{ run: { id: run.id, number: run.number, title: run.title, workflow: run.workflow, url: run.url } }}
-            />
+            <TaskButton value={runTask(repo, q.data, logOf)} disabled={logsReading} hint={logsReading ? t("Reading the failed jobs' logs…") : t("What failed and the end of each failed job's log, for Claude Code or Codex.")} />
           )}
           {q.isError ? (
             <StateView size="sm" kind="error" description={q.error instanceof Error ? q.error.message : String(q.error)} onRetry={() => q.refetch()} />

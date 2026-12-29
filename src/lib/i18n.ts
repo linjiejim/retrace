@@ -5,7 +5,7 @@
 import { zh } from "@/locales/zh"
 import { configureStrings, en as kitEn, zh as kitZh } from "./strings"
 
-export type Lang = "zh" | "en"
+type Lang = "zh" | "en"
 export type LangPref = "system" | Lang
 
 let current: Lang = "zh"

@@ -2,11 +2,11 @@
 // follow the stores both ways.
 
 import { api, inTauri } from "./api"
-import { run, runExt, runSection, selectProject, type CommandId } from "./commands"
-import { accelerator, appName, extensions, extSections, sectionAccelerator, shell, trayProjects, updaterEnabled } from "./extensions"
+import { run, selectProject, type CommandId } from "./commands"
 import { PINNED, sections } from "./groups"
 import { t } from "./i18n"
 import { queryClient } from "./query"
+import { ACCELERATORS } from "./shortcuts"
 import { prefs, ui, type Prefs, type UiState } from "./store"
 import type { Group, Project } from "./types"
 
@@ -59,15 +59,14 @@ export async function installMenu(): Promise<() => void> {
   const sep = () => PredefinedMenuItem.new({ item: "Separator" })
   const sys = (item: "Hide" | "HideOthers" | "ShowAll" | "Quit" | "Services" | "Undo" | "Redo" | "Cut" | "Copy" | "Paste" | "SelectAll" | "Minimize" | "Maximize" | "Fullscreen" | "CloseWindow", text: string) =>
     PredefinedMenuItem.new({ item, text: t(text) })
-  // Shortcuts come from one table, which a host app may change (src/ext.ts).
-  const item = (id: CommandId, text: string) => MenuItem.new({ id, text: t(text), accelerator: accelerator(id), action: () => run(id) })
+  const item = (id: CommandId, text: string) => MenuItem.new({ id, text: t(text), accelerator: ACCELERATORS[id], action: () => run(id) })
   const check = async (id: CommandId, text: string) => {
     const [p, u] = state()
     const on = CHECKS[id]!(p, u)
     const c = await CheckMenuItem.new({
       id,
       text: t(text),
-      accelerator: accelerator(id),
+      accelerator: ACCELERATORS[id],
       checked: on,
       action: () => {
         run(id)
@@ -80,18 +79,6 @@ export async function installMenu(): Promise<() => void> {
     return c
   }
 
-  const name = appName()
-  const inShell = !!shell()
-  // A host app's commands (src/ext.ts) open the View menu.
-  const extra = extensions().commands ?? []
-  const hostItems = extra.length
-    ? [...(await Promise.all(extra.map((c) => MenuItem.new({ id: `ext:${c.id}`, text: c.label, accelerator: c.accelerator, action: () => runExt(c) })))), await sep()]
-    : []
-  // … and its sections follow Actions, on ⌘7 onwards.
-  const sectionItems = await Promise.all(
-    extSections().map((s, i) => MenuItem.new({ id: `section:${s.id}`, text: s.label, accelerator: sectionAccelerator(i), action: () => runSection(s.id) })),
-  )
-
   const windowMenu = await Submenu.new({
     text: t("Window"),
     items: [await sys("Minimize", "Minimize"), await sys("Maximize", "Zoom"), await sep(), await sys("CloseWindow", "Close Window")],
@@ -99,20 +86,20 @@ export async function installMenu(): Promise<() => void> {
   const menu = await Menu.new({
     items: [
       await Submenu.new({
-        text: name,
+        text: "Retrace",
         items: [
-          await PredefinedMenuItem.new({ item: { About: { name, version } }, text: t("About {name}", { name }) }),
-          ...(updaterEnabled() ? [await item("checkForUpdates", "Check for Updates…")] : []),
+          await PredefinedMenuItem.new({ item: { About: { name: "Retrace", version } }, text: t("About Retrace") }),
+          await item("checkForUpdates", "Check for Updates…"),
           await sep(),
           await item("settings", "Settings…"),
           await sep(),
           await sys("Services", "Services"),
           await sep(),
-          await sys("Hide", t("Hide {name}", { name })),
+          await sys("Hide", "Hide Retrace"),
           await sys("HideOthers", "Hide Others"),
           await sys("ShowAll", "Show All"),
           await sep(),
-          await sys("Quit", t("Quit {name}", { name })),
+          await sys("Quit", "Quit Retrace"),
         ],
       }),
       await Submenu.new({
@@ -145,17 +132,14 @@ export async function installMenu(): Promise<() => void> {
       await Submenu.new({
         text: t("View"),
         items: [
-          ...hostItems,
           await item("showHome", "Home"),
-          await MenuItem.new({ id: "showFiles", text: "Files", accelerator: accelerator("showFiles"), action: () => run("showFiles") }),
+          await MenuItem.new({ id: "showFiles", text: "Files", accelerator: ACCELERATORS.showFiles, action: () => run("showFiles") }),
           await item("showCommits", "Commits"),
           await item("showIssues", "Issues"),
           await item("showPrs", "Pull Requests"),
           await item("showActions", "Actions"),
-          ...sectionItems,
           await sep(),
-          // A host's shell has the projects in its own sidebar.
-          ...(inShell ? [] : [await check("toggleProjects", "Show Projects")]),
+          await check("toggleProjects", "Show Projects"),
           await check("toggleDiff", "Show Diff"),
           await check("toggleFocus", "Focus: Changes and Diff Only (F)"),
           await sep(),
@@ -167,8 +151,8 @@ export async function installMenu(): Promise<() => void> {
           await check("toggleRemotes", "Include Remote Branches"),
           await check("toggleFoldBranches", "Fold Each Branch into One Row"),
           await check("toggleFoldMerges", "Fold Merged Commits"),
-          // …and a fixed layout.
-          ...(inShell ? [] : [await sep(), await item("resetLayout", "Restore Default Layout")]),
+          await sep(),
+          await item("resetLayout", "Restore Default Layout"),
           await sep(),
           await item("zoomReset", "Actual Size"),
           await item("zoomIn", "Zoom In"),
@@ -220,8 +204,7 @@ export async function installMenu(): Promise<() => void> {
         const current = ui.get().projectId
         const checks = new Map<string, Awaited<ReturnType<typeof CheckMenuItem.new>>>()
         const items = []
-        // A host may keep its menu bar icon to Open and Quit (src/ext.ts `disable.trayProjects`).
-        for (const section of trayProjects() ? sections(projects, groups) : []) {
+        for (const section of sections(projects, groups)) {
           if (!section.ids.length) continue
           if (items.length) items.push(await sep())
           const label = section.group === PINNED ? t("Pinned") : section.group ? groupName.get(section.group) : null
@@ -245,16 +228,12 @@ export async function installMenu(): Promise<() => void> {
         if (items.length) items.push(await sep())
         items.push(
           // Closing the window only hides it (see lib.rs): this brings it back as it was.
-          await MenuItem.new({ text: t("Open {name}", { name }), action: () => void showWindow() }),
-          ...(trayProjects()
-            ? [
-                await MenuItem.new({
-                  text: t("Add Project…"),
-                  action: () => showWindow().then(() => run("addProject")),
-                }),
-              ]
-            : []),
-          await sys("Quit", t("Quit {name}", { name })),
+          await MenuItem.new({ text: t("Open Retrace"), action: () => void showWindow() }),
+          await MenuItem.new({
+            text: t("Add Project…"),
+            action: () => showWindow().then(() => run("addProject")),
+          }),
+          await sys("Quit", "Quit Retrace"),
         )
         const trayMenu = await Menu.new({ items })
         if (mine !== generation) return

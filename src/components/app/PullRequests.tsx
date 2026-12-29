@@ -1,7 +1,6 @@
 import { lazy, Suspense, useState } from "react"
 import { ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleMinus, CircleX, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react"
 import { openLink, showIssue, showRun } from "@/lib/commands"
-import { appName } from "@/lib/extensions"
 import { actionsRun, checkTally, discussionCount, repoOf, sortChecks } from "@/lib/github"
 import { ago, dateTime, duration } from "@/lib/display"
 import { prefs, ui, useStore } from "@/lib/store"
@@ -19,7 +18,6 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag"
 import { discussionId, DiscussionJump, PrDiscussionSection } from "./PrDiscussion"
 import { EditLabels, LabelChip } from "./LabelPicker"
 import { StateButton } from "./StateActions"
-import { TaskActions } from "./TaskActions"
 
 const Markdown = lazy(() => import("./Markdown"))
 
@@ -213,7 +211,7 @@ function Closes({ issues }: { issues: LinkedIssue[] }) {
         const elsewhere = !here || i.repo.toLowerCase() !== here
         const Icon = i.state === "open" ? CircleDot : CircleCheck
         return (
-          <Tooltip key={i.url || i.number} content={elsewhere ? t("Open issue #{n} in the browser", { n: i.number }) : t("See issue #{n} here", { n: i.number, name: appName() })}>
+          <Tooltip key={i.url || i.number} content={elsewhere ? t("Open issue #{n} in the browser", { n: i.number }) : t("See issue #{n} here", { n: i.number })}>
             <button
               onClick={() => (elsewhere ? openLink(i.url) : showIssue(i.number))}
               className="-mx-1 inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs px-1 text-left hover:bg-accent"
@@ -292,7 +290,6 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
           {pr.title} <span className="font-normal text-faint-foreground">#{pr.number}</span>
         </h2>
         {target && <DiscussionJump projectId={projectId} pr={pr} onJump={toComments} />}
-        <TaskActions thing={{ pr: { number: pr.number, title: pr.title, url: pr.url } }} variant="ghost" className="-my-1 shrink-0" />
         <StateButton projectId={projectId} pr item={pr} className="-my-1 shrink-0" />
         <Tooltip content={t("Open PR #{n} in the browser", { n: pr.number })}>
           <Button size="sm" variant="ghost" className="-my-1 -mr-1.5 shrink-0" onClick={() => openLink(pr.url)}>
@@ -343,7 +340,7 @@ export function PrInfo({ projectId, pr, target, fill }: { projectId: string; pr:
       {/* Read from the list, the description isn't here yet: it comes with the PR's own read. */}
       {pr.body === null && <DescriptionSkeleton />}
       {body && showBody && target && (
-        <div data-excerpt="body" className="mt-2 border-t pt-2">
+        <div className="mt-2 border-t pt-2">
           <Suspense fallback={<Skeleton className="h-3 w-1/2" />}>
             <Markdown compact remoteImages text={body} path="" projectId={projectId} target={target} />
           </Suspense>

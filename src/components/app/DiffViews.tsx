@@ -14,7 +14,6 @@ import { isTestFile } from "@/lib/test-files"
 import { t } from "@/lib/i18n"
 import { ImageStrip } from "./Preview"
 import { NoteStack, type NoteLayer } from "./NoteCard"
-import { excerptsOn, linesOfPatch, linesOfText, tellDiffLines, type DiffSide } from "@/lib/excerpt"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StateView } from "@/components/ui/state"
 
@@ -54,30 +53,6 @@ function useDiffOptions() {
   )
 }
 
-/**
- * Lines picked by their numbers (only for a host that quotes them, src/ext.ts `onExcerpt`): the
- * range as the diff reports it, told once the pick ends, beside where the pointer was.
- */
-function useLinePick(tell: (range: { start: number; end: number; side: DiffSide; id?: string }, at: { x: number; y: number }) => void) {
-  const on = excerptsOn()
-  const picked = useRef<{ start: number; end: number; side: DiffSide; id?: string } | null>(null)
-  const pointer = useRef({ x: 0, y: 0 })
-  const set = (range: { start: number; end: number; side?: DiffSide; endSide?: DiffSide } | null, id?: string) => {
-    picked.current = range ? { start: range.start, end: range.end, side: range.endSide ?? range.side ?? "additions", id: id ?? picked.current?.id } : null
-  }
-  // The pick's end may come before the item's range does (CodeView): tell it once both are in.
-  const end = (range: { start: number; end: number; side?: DiffSide; endSide?: DiffSide } | null) => {
-    if (range) set(range)
-    setTimeout(() => picked.current && tell(picked.current, pointer.current), 0)
-  }
-  const track = (e: React.PointerEvent) => {
-    pointer.current = { x: e.clientX, y: e.clientY }
-  }
-  return { on, set, end, track: on ? track : undefined }
-}
-
-const commitOf = (target: Target) => (target.kind === "commit" ? target.hash : undefined)
-
 function Loading() {
   const shown = useDelayedFlag(true)
   if (!shown) return null
@@ -94,11 +69,6 @@ export function SingleDiff({ projectId, target, change }: { projectId: string; t
   // Only once the file is known to belong to this target, and with this target's rename source.
   const pair = useFilePair(projectId, target, change ? { path: change.path, oldPath: change.oldPath } : null)
   const options = useDiffOptions()
-  const pick = useLinePick((r, at) => {
-    const text = r.side === "deletions" ? pair.data?.old?.text : pair.data?.new?.text
-    const path = r.side === "deletions" ? (change?.oldPath ?? change?.path) : change?.path
-    if (path) tellDiffLines({ path, start: r.start, end: r.end, side: r.side, text: text ? linesOfText(text, Math.min(r.start, r.end), Math.max(r.start, r.end)) : "", commit: commitOf(target), at })
-  })
   if (!change) return null
   if (pair.isError) return <StateView size="sm" kind="error" description={pair.error.message} onRetry={() => pair.refetch()} />
   if (!pair.data) return <Loading />
@@ -106,12 +76,12 @@ export function SingleDiff({ projectId, target, change }: { projectId: string; t
   if (old?.binary || neu?.binary) return <StateView size="sm" kind="empty" title={t("Binary file")} description={t("Binary files have no diff.")} />
   if (old?.tooLarge || neu?.tooLarge) return <StateView size="sm" kind="empty" title={t("File too large")} description={t("Files over 2 MB have no diff.")} />
   return (
-    <div className="h-full overflow-auto" onPointerMoveCapture={pick.track} onPointerUpCapture={pick.track}>
+    <div className="h-full overflow-auto">
       <MultiFileDiff
         key={`${change.path}:${options.diffStyle}`}
         oldFile={{ name: change.oldPath ?? change.path, contents: old?.text ?? "" }}
         newFile={{ name: change.path, contents: neu?.text ?? "" }}
-        options={{ ...options, disableFileHeader: true, ...(pick.on ? { enableLineSelection: true, onLineSelectionEnd: (r) => (r ? pick.end(r) : pick.set(null)) } : {}) }}
+        options={{ ...options, disableFileHeader: true }}
       />
     </div>
   )
@@ -138,14 +108,6 @@ export function ContinuousDiff({ projectId, target, files }: { projectId: string
       .map((fileDiff) => ({ id: fileDiff.name, type: "diff" as const, fileDiff }))
       .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9))
   }, [patch.data, order, images, hideTests])
-  const pick = useLinePick((r, at) => {
-    const item = items.find((i) => i.id === r.id)
-    if (!item) return
-    const lo = Math.min(r.start, r.end)
-    const hi = Math.max(r.start, r.end)
-    const path = r.side === "deletions" ? (item.fileDiff.prevName ?? item.fileDiff.name) : item.fileDiff.name
-    tellDiffLines({ path, start: r.start, end: r.end, side: r.side, text: linesOfPatch(item.fileDiff, r.side, lo, hi), commit: commitOf(target), at })
-  })
 
   // A file picked in the list (or with ↑↓) scrolls here; scrolling here doesn't bump `jump`.
   useEffect(() => {
@@ -193,23 +155,19 @@ export function ContinuousDiff({ projectId, target, files }: { projectId: string
       <StateView size="sm" kind="empty" title={t("No text changes to show")} />
     )
   return (
-    // The pointer letting go of picked lines (the diff's own events are retargeted to its host here).
-    <div className="h-full" onPointerMoveCapture={pick.track} onPointerUpCapture={pick.track}>
-      <CodeView
-        ref={view}
-        items={items}
-        className="h-full overflow-y-auto overflow-x-hidden"
-        options={{ ...options, stickyHeaders: true, ...(pick.on ? { enableLineSelection: true, onLineSelectionEnd: () => pick.end(null) } : {}) }}
-        onSelectedLinesChange={pick.on ? (sel) => pick.set(sel?.range ?? null, sel?.id) : undefined}
-        onScroll={onScroll}
-        renderCodeViewHeader={() => (
-          <>
-            {banner}
-            {strip}
-          </>
-        )}
-      />
-    </div>
+    <CodeView
+      ref={view}
+      items={items}
+      className="h-full overflow-y-auto overflow-x-hidden"
+      options={{ ...options, stickyHeaders: true }}
+      onScroll={onScroll}
+      renderCodeViewHeader={() => (
+        <>
+          {banner}
+          {strip}
+        </>
+      )}
+    />
   )
 }
 

@@ -3,8 +3,6 @@ import { useQueryClient } from "@tanstack/react-query"
 import { ArrowDown, ArrowUp, Check, ChevronRight, Code, Ellipsis, ExternalLink, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitBranch, PanelLeftClose, Pencil, Pin, PinOff, Plus, Search, SquareTerminal, Trash2, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { openLink, run, selectProject } from "@/lib/commands"
-import { extensions } from "@/lib/extensions"
-import { repoOf } from "@/lib/github"
 import { PINNED, buildRows, dropTarget, groupGaps, moveGroup, moveProject, sections, type DropTarget, type GroupGap, type Row } from "@/lib/groups"
 import { prefs, ui, useStore } from "@/lib/store"
 import { ago, tildify } from "@/lib/display"
@@ -41,12 +39,7 @@ interface Drag {
   onHeader: string | null
 }
 
-/** The projects list without its view header, for a host's sidebar (src/ext.ts `shell`): add sits by the filter. */
-export function ProjectList() {
-  return <ProjectsPanel embedded />
-}
-
-export function ProjectsPanel({ embedded = false }: { embedded?: boolean } = {}) {
+export function ProjectsPanel() {
   const qc = useQueryClient()
   const projects = useProjects()
   const groupsQuery = useGroups()
@@ -261,7 +254,10 @@ export function ProjectsPanel({ embedded = false }: { embedded?: boolean } = {})
     window.addEventListener("pointerup", up)
   }
 
-  const addMenu = (
+  return (
+    <section className="flex h-full flex-col bg-sunken">
+      <PanelHeader>
+        <span data-tauri-drag-region className="h-full min-w-0 flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton label={t("Add project or group")} tooltip={false} size="icon-sm" type="button">
@@ -280,20 +276,11 @@ export function ProjectsPanel({ embedded = false }: { embedded?: boolean } = {})
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-  )
-
-  return (
-    <section className={cn("flex h-full flex-col", !embedded && "bg-sunken")}>
-      {!embedded && (
-        <PanelHeader>
-          <span data-tauri-drag-region className="h-full min-w-0 flex-1" />
-          {addMenu}
-          <IconButton label={t("Hide projects")} tooltip={`${t("Hide projects")}  ⌘\\`} size="icon-sm" onClick={() => prefs.set({ projectsCollapsed: true })}>
-            <PanelLeftClose />
-          </IconButton>
-        </PanelHeader>
-      )}
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
+        <IconButton label={t("Hide projects")} tooltip={`${t("Hide projects")}  ⌘\\`} size="icon-sm" onClick={() => prefs.set({ projectsCollapsed: true })}>
+          <PanelLeftClose />
+        </IconButton>
+      </PanelHeader>
+      <div className="flex shrink-0 items-center px-2 py-1.5">
         <label className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-background px-2 text-faint-foreground ring-1 ring-border focus-within:ring-ring">
           <Search className="size-3.5" />
           <input
@@ -308,7 +295,6 @@ export function ProjectsPanel({ embedded = false }: { embedded?: boolean } = {})
             </button>
           )}
         </label>
-        {embedded && addMenu}
       </div>
 
       <ul ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -607,8 +593,6 @@ function ProjectRow({
   const summary = useSummary(project.id)
   const s = summary.data
   const webUrl = s?.webUrl
-  // A host app's mark (src/ext.ts), after Retrace's own.
-  const HostBadge = extensions().projectBadge
   const tip = [
     tildify(project.id),
     s?.missing ? t("Folder not found") : null,
@@ -704,11 +688,6 @@ function ProjectRow({
             </span>
           )}
           {!!s?.dirtyTrees && <span aria-label={t("Has uncommitted changes")} className="size-1.5 shrink-0 rounded-full bg-warning group-hover:hidden" />}
-          {HostBadge && (
-            <span className="contents group-hover:hidden">
-              <HostBadge project={{ id: project.id, name: project.name, repo: repoOf(webUrl) }} />
-            </span>
-          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

@@ -1,38 +1,27 @@
 // The page's keys, which App puts on the window: ⌘ shortcuts (the native menu has them too; `run`
-// drops the second of the two calls), Esc, F, L, ↑ ↓ j k, → Enter, ←. A host app may move or add some
-// (src/ext.ts). Kept out of App so the routing can be tested without a page.
+// drops the second of the two calls), Esc, F, L, ↑ ↓ j k, → Enter, ←. Kept out of App so the routing
+// can be tested without a page.
 
 import { inTauri } from "./api"
-import { closeDiff, currentSection, openPullRequest, picked, run, runExt, runSection } from "./commands"
-import { eventKey, extSection, pageKeys, workspaceActive } from "./extensions"
+import { closeDiff, currentSection, openPullRequest, picked, run } from "./commands"
 import { keyNav } from "./keys"
+import { pageKeys } from "./shortcuts"
 import { ui } from "./store"
 import { zoomKey } from "./zoom"
 
-/**
- * The window's keydown handler, with the ⌘ key table as it is when it's made (after the host's changes).
- * `zoom`: the page zooms the window (the app); in a browser its own zoom has the keys.
- */
+/** The window's keydown handler. `zoom`: the page zooms the window (the app); in a browser its own zoom has the keys. */
 export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: KeyboardEvent) => void {
   const MOD = pageKeys()
   return (e) => {
-    // Zoom works from anywhere: a text field, a dialog, a host's own page.
+    // Zoom works from anywhere: a text field, a dialog.
     const z = zoom ? zoomKey(e) : undefined
     if (z) {
       e.preventDefault()
       return run(z)
     }
+    if (e.defaultPrevented) return
     const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")
     const s = ui.get()
-    const mod = e.metaKey || e.ctrlKey
-    const command = mod && !e.shiftKey ? MOD.get(eventKey(e)) : undefined
-    // A host app's command works from a text field too, as its menu bar shortcut does in the app.
-    if (command && "ext" in command) {
-      e.preventDefault()
-      return runExt(command.ext)
-    }
-    // A host's window showing something else (src/ext.ts `shell`): the rest of the keys are its own.
-    if (!workspaceActive() || e.defaultPrevented) return
     if (e.key === "Escape") {
       if (typing) return (e.target as HTMLElement).blur()
       if (document.querySelector("[role=dialog], [role=alertdialog], [data-radix-popper-content-wrapper]")) return
@@ -45,9 +34,11 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
     }
     // A dialog or a menu has the keys (a row's menu: ↑ / ↓ there mustn't move the list).
     if (typing || document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) return
+    const mod = e.metaKey || e.ctrlKey
+    const command = mod && !e.shiftKey && !e.altKey ? MOD.get(e.key.toLowerCase()) : undefined
     if (command) {
       e.preventDefault()
-      return "section" in command ? runSection(command.section) : run(command.builtin)
+      return run(command)
     }
     if (mod || e.altKey) return
     if (e.key.toLowerCase() === "f") return run("toggleFocus")
@@ -68,9 +59,8 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
       }
       return
     }
-    // Issues and runs have no file list (nor a host's section, unless it keeps the changes): ↑ / ↓ always step through the list itself.
-    const host = extSection(section)
-    const noFiles = section === "issues" || section === "actions" || (!!host && !host.changes)
+    // Issues and runs have no file list: ↑ / ↓ always step through the list itself.
+    const noFiles = section === "issues" || section === "actions"
     const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0
     if (dir) {
       e.preventDefault()
@@ -78,9 +68,8 @@ export function keyHandler({ zoom = inTauri }: { zoom?: boolean } = {}): (e: Key
     }
     const open = e.key === "ArrowRight" || e.key === "Enter"
     if (e.key === "Enter" && section !== "commits" && e.target instanceof HTMLElement) {
-      // Enter on a list row opens that row (a click would close it when it's already shown); a
-      // host's rows are its own buttons.
-      const row = host ? undefined : e.target.closest<HTMLElement>("[data-row]")?.dataset.row
+      // Enter on a list row opens that row (a click would close it when it's already shown).
+      const row = e.target.closest<HTMLElement>("[data-row]")?.dataset.row
       if (row) {
         e.preventDefault()
         const n = Number(row.slice(1))

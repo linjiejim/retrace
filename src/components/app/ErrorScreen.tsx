@@ -1,6 +1,6 @@
 // What the window shows when drawing it failed. Without a boundary React takes the whole page away
-// on an error thrown while rendering, and the window stays blank with nothing to press. `mount`
-// writes the error down (the console, a host's `onError`); here it's said in a line, with the way back.
+// on an error thrown while rendering, and the window stays blank with nothing to press. main.tsx
+// writes the error to the console; here it's said in a line, with the way back.
 
 import React from "react"
 import { Button } from "@/components/ui/button"

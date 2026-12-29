@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { actionsRun, arrange, checkTally, discussionCount, hunkTail, prNumber, prOfBranch, sortChecks } from "./github"
+import { actionsRun, arrange, checkTally, discussionCount, hunkTail, prNumber, prOfBranch, repoOf, sortChecks } from "./github"
 import type { Check, CheckState, PrDiscussion, PrPost, PrThread, PullRequest } from "./types"
 
 describe("prNumber", () => {
@@ -11,6 +11,15 @@ describe("prNumber", () => {
   it("ignores issue mentions elsewhere in the subject", () => {
     expect(prNumber("fix: closes #45 in the parser")).toBeNull()
     expect(prNumber("chore: release 0.3.0")).toBeNull()
+  })
+})
+
+describe("repoOf", () => {
+  it("reads owner/name from a web address", () => {
+    expect(repoOf("https://github.com/linjiejim/retrace")).toBe("linjiejim/retrace")
+    expect(repoOf("https://github.com/a/b.git")).toBe("a/b")
+    expect(repoOf("https://github.com/a")).toBeNull()
+    expect(repoOf(null)).toBeNull()
   })
 })
 
